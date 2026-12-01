@@ -26,17 +26,17 @@
 package com.navercorp.cubridqa.cqt.console.util;
 
 /**
- * APIS-1143: connect with zeroDateTimeBehavior=convertToSkip when the driver has it, so a zero
+ * APIS-1143: connect with zeroDateTimeBehavior=convertToString when the driver has it, so a zero
  * date (0000-00-00) prints as it is, as csql and CCI print it, instead of Error:-21027.
  *
  * <p>A driver without the value refuses it at connect ("invalid URL"), and CTP runs every branch
  * with the JDBC driver of the build under test, so the option is set only for a driver that
- * defines it: cubrid.jdbc.jci.UConnection.ZERO_DATETIME_BEHAVIOR_CONVERT_TO_SKIP. A URL that
+ * defines it: cubrid.jdbc.jci.UConnection.ZERO_DATETIME_BEHAVIOR_CONVERT_TO_STRING. A URL that
  * already names zeroDateTimeBehavior is left as it is.
  */
 public final class ZeroDateTimeOption {
     static final String NAME = "zeroDateTimeBehavior";
-    static final String SKIP = "convertToSkip";
+    static final String VALUE = "convertToString";
 
     private ZeroDateTimeOption() {}
 
@@ -44,13 +44,13 @@ public final class ZeroDateTimeOption {
         if (url == null || url.indexOf(NAME + "=") >= 0 || !supported(driverLoader)) {
             return url;
         }
-        return url + (url.indexOf('?') >= 0 ? "&" : "?") + NAME + "=" + SKIP;
+        return url + (url.indexOf('?') >= 0 ? "&" : "?") + NAME + "=" + VALUE;
     }
 
     static boolean supported(ClassLoader driverLoader) {
         try {
             Class<?> c = Class.forName("cubrid.jdbc.jci.UConnection", false, driverLoader);
-            return SKIP.equals(c.getField("ZERO_DATETIME_BEHAVIOR_CONVERT_TO_SKIP").get(null));
+            return VALUE.equals(c.getField("ZERO_DATETIME_BEHAVIOR_CONVERT_TO_STRING").get(null));
         } catch (Throwable t) {
             return false;
         }
