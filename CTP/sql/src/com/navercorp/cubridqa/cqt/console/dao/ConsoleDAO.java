@@ -519,12 +519,14 @@ public class ConsoleDAO extends Executor {
 
                     if (paramType.indexOf("OUT") != -1) {
                         Object o = ps.getObject(index);
-                        if ( Test.oracleCompatNumber.equals("on") && isNumeric(o != null ? o.toString() : "")) {
+                        if (Test.oracleCompatNumber.equals("on")
+                                && isNumeric(o != null ? o.toString() : "")) {
                             String s = ps.getString(index);
                             sb.append(s + System.getProperty("line.separator"));
                         } else {
                             /* APIS-1143: a FLOAT or a DOUBLE as plain() prints it; the rest as before */
-                            Object text = (o instanceof Float || o instanceof Double) ? plain(o) : o;
+                            Object text =
+                                    (o instanceof Float || o instanceof Double) ? plain(o) : o;
                             sb.append(text + System.getProperty("line.separator"));
                         }
                         param.setValue(o);
@@ -576,7 +578,7 @@ public class ConsoleDAO extends Executor {
                                 case Types.CHAR:
                                     ps.setString(index, (String) value);
                                     break;
-                                case Types.VARCHAR: 
+                                case Types.VARCHAR:
                                     ps.setString(index, (String) value);
                                     break;
                                     // case Types.NCHAR:
@@ -623,31 +625,34 @@ public class ConsoleDAO extends Executor {
             String script = sql.getScript().trim().toUpperCase();
             boolean isOnlyJoinGraph = sql.isJoingraph();
             boolean isFullplan = sql.isFullplan();
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method2 =
                         ps.getClass().getMethod("setQueryInfo", new Class[] {boolean.class});
                 method2.invoke(ps, new Object[] {true});
             }
             boolean isRs = false;
-            // [BUG] The plan is not returned when using execute() 
+            // [BUG] The plan is not returned when using execute()
             if (script.startsWith("SELECT")) {
-              ps.executeQuery();
-              isRs = true;
+                ps.executeQuery();
+                isRs = true;
             } else {
-              isRs = ps.execute();
+                isRs = ps.execute();
             }
             getAllResult(ps, isRs, sql);
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method = ps.getClass().getMethod("getQueryplan", new Class[] {});
                 String queryPlan = (String) method.invoke(ps, new Object[] {});
                 queryPlan = queryPlan + System.getProperty("line.separator");
                 if (isOnlyJoinGraph) {
-                      queryPlan = StringUtil.replaceJoingraph(queryPlan);
+                    queryPlan = StringUtil.replaceJoingraph(queryPlan);
                 } else if (isFullplan) {
-                      queryPlan = StringUtil.replaceFullplan(queryPlan);
-                }                
-                else {
-                      queryPlan = StringUtil.replaceQureyPlan(queryPlan);
+                    queryPlan = StringUtil.replaceFullplan(queryPlan);
+                } else {
+                    queryPlan = StringUtil.replaceQureyPlan(queryPlan);
                 }
                 sql.setResult(sql.getResult() + queryPlan);
                 method = null;
@@ -689,17 +694,18 @@ public class ConsoleDAO extends Executor {
             String script = sql.getScript().trim().toUpperCase();
             boolean isOnlyJoinGraph = sql.isJoingraph();
             boolean isFullplan = sql.isFullplan();
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method = st.getClass().getMethod("getQueryplan", stringType);
                 String queryPlan = (String) method.invoke(st, new Object[] {sql.getScript()});
                 queryPlan = queryPlan + System.getProperty("line.separator");
                 if (isOnlyJoinGraph) {
-                      queryPlan = StringUtil.replaceJoingraph(queryPlan);
+                    queryPlan = StringUtil.replaceJoingraph(queryPlan);
                 } else if (isFullplan) {
-                      queryPlan = StringUtil.replaceFullplan(queryPlan);
-                }
-                else {
-                      queryPlan = StringUtil.replaceQureyPlan(queryPlan);
+                    queryPlan = StringUtil.replaceFullplan(queryPlan);
+                } else {
+                    queryPlan = StringUtil.replaceQureyPlan(queryPlan);
                 }
                 sql.setResult(sql.getResult() + queryPlan);
                 method = null;
@@ -888,15 +894,16 @@ public class ConsoleDAO extends Executor {
             while (rs.next()) {
                 for (int i = 0; i < columnCount; i++) {
                     String value;
-                    Object data; 
+                    Object data;
                     int index = i + 1;
                     String columnTypeName = meta.getColumnTypeName(index);
                     int columnType = meta.getColumnType(index);
                     data = rs.getObject(index);
-                    if ( Test.oracleCompatNumber.equals("on") && 
-                         (columnType == Types.DOUBLE || 
-                         columnType == Types.REAL || 
-                         (columnType == Types.OTHER && isNumeric(data != null ? data.toString() : "")))) {
+                    if (Test.oracleCompatNumber.equals("on")
+                            && (columnType == Types.DOUBLE
+                                    || columnType == Types.REAL
+                                    || (columnType == Types.OTHER
+                                            && isNumeric(data != null ? data.toString() : "")))) {
                         value = rs.getString(index);
                     } else {
                         value = getColumnValue(columnType, columnTypeName, data, rs, index);
@@ -936,14 +943,14 @@ public class ConsoleDAO extends Executor {
         }
     }
 
-     private Boolean isNumeric(String str) {
-            try {
-                Double.parseDouble(str);
-                return true;
-            } catch (NumberFormatException e) {
-                return false;
-            }
-     }
+    private Boolean isNumeric(String str) {
+        try {
+            Double.parseDouble(str);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
 
     /**
      * @Title: getColumnValue @Description:Get every column's result.

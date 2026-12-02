@@ -30,9 +30,9 @@ package com.navercorp.cubridqa.cqt.console.util;
  * date (0000-00-00) prints as it is, as csql and CCI print it, instead of Error:-21027.
  *
  * <p>A driver without the value refuses it at connect ("invalid URL"), and CTP runs every branch
- * with the JDBC driver of the build under test, so the option is set only for a driver that
- * defines it: cubrid.jdbc.jci.UConnection.ZERO_DATETIME_BEHAVIOR_CONVERT_TO_STRING. A URL that
- * already names zeroDateTimeBehavior is left as it is.
+ * with the JDBC driver of the build under test, so the option is set only for a driver that defines
+ * it: cubrid.jdbc.jci.UConnection.ZERO_DATETIME_BEHAVIOR_CONVERT_TO_STRING. A URL that already
+ * names zeroDateTimeBehavior is left as it is.
  */
 public final class ZeroDateTimeOption {
     static final String NAME = "zeroDateTimeBehavior";

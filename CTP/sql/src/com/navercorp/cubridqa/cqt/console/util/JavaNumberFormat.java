@@ -29,14 +29,14 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 
 /**
- * APIS-1143: the text of a float or a double as Float.toString/Double.toString give it since JDK
- * 19 (JDK-4511638), whatever JDK runs cqt. JDK 8 to 18 sometimes print more digits than needed
+ * APIS-1143: the text of a float or a double as Float.toString/Double.toString give it since JDK 19
+ * (JDK-4511638), whatever JDK runs cqt. JDK 8 to 18 sometimes print more digits than needed
  * (2.14748365E9 for 2^31, where 2.1474836E9 reads back as the same float). Written from the
  * specification in the Double.toString javadoc of JDK 19, not from the JDK source:
  *
  * <ul>
- *   <li>R is the set of decimals that round to v (round half to even); m is the least length of
- *       a decimal in R.
+ *   <li>R is the set of decimals that round to v (round half to even); m is the least length of a
+ *       decimal in R.
  *   <li>T is the set of decimals in R of length m, or of length 1 or 2 when m is 1.
  *   <li>The decimal in T closest to v is chosen; of two, the one with the even last digit.
  *   <li>It is written plain when 1e-3 <= |v| < 1e7 ("111.26", "1234567.0"), else as d.dddEn.
@@ -132,7 +132,8 @@ public class JavaNumberFormat {
     }
 
     private static boolean roundsTo(String[] d, double v, boolean isFloat) {
-        String text = d[0].charAt(0) + "." + (d[0].length() > 1 ? d[0].substring(1) : "0") + "E" + d[1];
+        String text =
+                d[0].charAt(0) + "." + (d[0].length() > 1 ? d[0].substring(1) : "0") + "E" + d[1];
         if (isFloat) {
             return Float.parseFloat(text) == (float) Math.abs(v);
         }
