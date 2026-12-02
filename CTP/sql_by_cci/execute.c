@@ -779,14 +779,25 @@ is_string_type (int u_type)
 
 /*
  * TIMESTAMP, DATETIME and their time zone kinds: JDBC gives them as java.sql.Timestamp. u_type is a
- * basic type: a column type from the result info has to go through CCI_GET_COLLECTION_DOMAIN() first,
- * since a type above 31 (DATETIMELTZ) comes encoded there with bit 7.
+ * basic type, as cci_get_data_type() gives it: a column type from the result info has to go through
+ * CCI_GET_COLLECTION_DOMAIN() first, since a type above 31 (DATETIMELTZ) comes encoded there with bit 7.
  */
 int
 is_timestamp_type (int u_type)
 {
   return u_type == CCI_U_TYPE_TIMESTAMP || u_type == CCI_U_TYPE_DATETIME || u_type == CCI_U_TYPE_TIMESTAMPTZ
     || u_type == CCI_U_TYPE_TIMESTAMPLTZ || u_type == CCI_U_TYPE_DATETIMETZ || u_type == CCI_U_TYPE_DATETIMELTZ;
+}
+
+/*
+ * A basic type that is not a collection, encoded as a column type of the result info (CCI_GET_RESULT_INFO_TYPE):
+ * bit 5 goes to bit 7, so DATETIMELTZ (32) is 128 and is not taken for a SET by CCI_IS_SET_TYPE().
+ * CCI_GET_COLLECTION_DOMAIN() gives the basic type back.
+ */
+static int
+result_info_type (int u_type)
+{
+  return ((u_type & 0x20) << 2) | (u_type & CCI_TYPE_LSB_MASK);
 }
 
 /*
@@ -2021,9 +2032,10 @@ _NEXT_MULTIPLE_LINE_SQL:
 	      T_CCI_U_TYPE vt;
 	      if (cci_get_data_type (req, index_count, &vt) >= 0
 		  && (vt == CCI_U_TYPE_FLOAT || vt == CCI_U_TYPE_DOUBLE || vt == CCI_U_TYPE_MONETARY
-		      || is_timestamp_type (CCI_GET_COLLECTION_DOMAIN (vt))))
+		      || is_timestamp_type (vt)))
 		{
-		  itemp = vt;
+		  /* itemp is read below as a result info type */
+		  itemp = result_info_type (vt);
 		}
 	    }
 	  if (CCI_IS_SET_TYPE (itemp) || CCI_IS_MULTISET_TYPE (itemp) || CCI_IS_SEQUENCE_TYPE (itemp)
@@ -2700,7 +2712,7 @@ print_value_by_type (FILE * fp, int req, int col)
       java_number_str (num, sizeof (num), d, 0);
       fprintf (fp, "%s", num);
     }
-  else if (is_timestamp_type (CCI_GET_COLLECTION_DOMAIN (type)))
+  else if (is_timestamp_type (type))
     {
       print_java_timestamp (fp, str);
     }
