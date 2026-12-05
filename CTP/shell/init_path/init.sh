@@ -1746,7 +1746,7 @@ function finish {
   rm -f userver.err.* >/dev/null 2>&1
   rm -f uclient.err.* >/dev/null 2>&1
   rm -f client.err.* >/dev/null 2>&1
-  rm -rf ./lob
+  rm -rf ./lob ./lobfile
   cubrid service stop
   pkill cub >/dev/null 2>&1
   if [ $need_count_time -eq 1 ]; then
