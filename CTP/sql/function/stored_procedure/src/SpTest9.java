@@ -239,6 +239,218 @@ public class SpTest9 {
         }
     }
 
+    // BFILE/CFILE versions of the methods above, for the external LOB of feature/internal_lob
+    public static String testbfile() {
+        Connection conn = null;
+        Blob bfile = null;
+        String result = null;
+
+        try {
+            conn = DriverManager.getConnection("jdbc:default:connection:", "", "");
+            try {
+                bfile = conn.createBlob();
+            } catch (SQLException e) {
+                if (e.getCause() instanceof UnsupportedOperationException) {
+                    result = "UnsupportedOperationException";
+                }
+            }
+
+        } catch (SQLException e) {
+        } finally {
+            if (conn != null)
+                try {
+                    conn.close();
+                } catch (Exception e) {
+                }
+            return result;
+        }
+    }
+
+    public static String testbfile1() {
+        Connection conn = null;
+        PreparedStatement pstmt = null;
+        Statement stmt = null;
+        String result = null;
+
+        try {
+            conn = DriverManager.getConnection("jdbc:default:connection:", "", "");
+            stmt = conn.createStatement();
+            stmt.execute("drop table if exists test");
+            stmt.execute("create table test (a bfile)");
+
+            pstmt = conn.prepareStatement("insert into test values (?)");
+            try {
+                pstmt.setBlob(1, new ByteArrayInputStream("abcd".getBytes()));
+            } catch (SQLException e) {
+                if (e.getCause() instanceof UnsupportedOperationException) {
+                    result = "UnsupportedOperationException";
+                }
+            }
+        } catch (SQLException e) {
+        } finally {
+            if (stmt != null)
+                try {
+                    stmt.execute("drop table if exists test");
+                    stmt.close();
+                } catch (Exception e) {
+                }
+            if (pstmt != null)
+                try {
+                    pstmt.close();
+                } catch (Exception e) {
+                }
+            if (conn != null)
+                try {
+                    conn.close();
+                } catch (Exception e) {
+                }
+            return result;
+        }
+    }
+
+    public static String testbfile2() {
+        Connection conn = null;
+        Statement stmt = null;
+        String result = null;
+        ResultSet rs = null;
+
+        try {
+            conn = DriverManager.getConnection("jdbc:default:connection:", "", "");
+            stmt = conn.createStatement();
+            stmt.execute("drop table if exists test");
+            stmt.execute("create table test (a bfile)");
+            stmt.execute("insert into test values (CHAR_TO_BFILE('0123456'))");
+            rs = stmt.executeQuery("select * from test");
+            rs.next();
+            try {
+                Blob bfile = rs.getBlob("a");
+            } catch (SQLException e) {
+                if (e.getCause() instanceof UnsupportedOperationException) {
+                    result = "UnsupportedOperationException";
+                }
+            }
+        } catch (SQLException e) {
+        } finally {
+            if (stmt != null)
+                try {
+                    stmt.execute("drop table if exists test");
+                    stmt.close();
+                } catch (Exception e) {
+                }
+            if (conn != null)
+                try {
+                    conn.close();
+                } catch (Exception e) {
+                }
+            return result;
+        }
+    }
+
+    public static String testcfile() {
+        Connection conn = null;
+        Clob cfile = null;
+        String result = null;
+
+        try {
+            conn = DriverManager.getConnection("jdbc:default:connection:", "", "");
+            try {
+                cfile = conn.createClob();
+            } catch (SQLException e) {
+                if (e.getCause() instanceof UnsupportedOperationException) {
+                    result = "UnsupportedOperationException";
+                }
+            }
+        } catch (SQLException e) {
+        } finally {
+            if (conn != null)
+                try {
+                    conn.close();
+                } catch (Exception e) {
+                }
+            return result;
+        }
+    }
+
+    public static String testcfile1() {
+        Connection conn = null;
+        PreparedStatement pstmt = null;
+        Statement stmt = null;
+        String result = null;
+
+        try {
+            conn = DriverManager.getConnection("jdbc:default:connection:", "", "");
+            stmt = conn.createStatement();
+            stmt.execute("drop table if exists test");
+            stmt.execute("create table test (a cfile)");
+
+            pstmt = conn.prepareStatement("insert into test values (?)");
+            try {
+                pstmt.setClob(1, new StringReader("abcd"));
+            } catch (SQLException e) {
+                if (e.getCause() instanceof UnsupportedOperationException) {
+                    result = "UnsupportedOperationException";
+                }
+            }
+        } catch (SQLException e) {
+        } finally {
+            if (stmt != null)
+                try {
+                    stmt.execute("drop table if exists test");
+                    stmt.close();
+                } catch (Exception e) {
+                }
+            if (pstmt != null)
+                try {
+                    pstmt.close();
+                } catch (Exception e) {
+                }
+            if (conn != null)
+                try {
+                    conn.close();
+                } catch (Exception e) {
+                }
+            return result;
+        }
+    }
+
+    public static String testcfile2() {
+        Connection conn = null;
+        Statement stmt = null;
+        String result = null;
+        ResultSet rs = null;
+
+        try {
+            conn = DriverManager.getConnection("jdbc:default:connection:", "", "");
+            stmt = conn.createStatement();
+            stmt.execute("drop table if exists test");
+            stmt.execute("create table test (a cfile)");
+            stmt.execute("insert into test values (CHAR_TO_CFILE('0123456'))");
+            rs = stmt.executeQuery("select * from test");
+            rs.next();
+            try {
+                Clob cfile = rs.getClob("a");
+            } catch (SQLException e) {
+                if (e.getCause() instanceof UnsupportedOperationException) {
+                    result = "UnsupportedOperationException";
+                }
+            }
+        } catch (SQLException e) {
+        } finally {
+            if (stmt != null)
+                try {
+                    stmt.execute("drop table if exists test");
+                    stmt.close();
+                } catch (Exception e) {
+                }
+            if (conn != null)
+                try {
+                    conn.close();
+                } catch (Exception e) {
+                }
+            return result;
+        }
+    }
+
     public static String testresultset() {
         Connection conn = null;
         Statement stmt = null, other_stmt = null;
