@@ -87,6 +87,7 @@ function rerun_shell_run() {
     fi
     conf=$RERUN_FAM_WORK/shell_rerun.conf
     cp -f "$template" "$conf"
+    bash "${CTP_HOME}/common/script/strip_unsupported_conf_params" "$conf"
     rerun_on_exit "rm -f '$conf'"
     rerun_secrets_from_conf "$conf"
     if ! rerun_conf_role_guard "$conf"; then
