@@ -65,6 +65,8 @@ function run_shell() {
         exit
     fi
     cp -f ${test_config_template} ${TEST_RUNTIME_CONF}
+    # the server reads cubrid.conf, so judge by the server build, not the driver build
+    bash ${CTP_HOME}/common/script/strip_unsupported_conf_params ${TEST_RUNTIME_CONF} `get_server_version`
 
     #init and clean log
     if [ -d "${TEST_RESULT_DIR}" ];then
@@ -135,6 +137,8 @@ function run_shell_legacy() {
         exit
     fi
     cp -f ${test_config_template} ${TEST_RUNTIME_CONF}
+    # the server reads cubrid.conf, so judge by the server build, not the driver build
+    bash ${CTP_HOME}/common/script/strip_unsupported_conf_params ${TEST_RUNTIME_CONF} `get_server_version`
 
     #init and clean log
     if [ -d "${TEST_RESULT_DIR}" ];then

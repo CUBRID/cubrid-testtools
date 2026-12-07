@@ -29,7 +29,9 @@
 # How the subset runs (research note rerun-shell-family.md):
 #   1. the template is the one run_shell.sh uses (shell_template_for_<cat>.conf, else shell_template.conf); it is
 #      copied into RERUN_WORK - conf/shell_runtime.conf is never written nor reused, and there is no fallback to
-#      conf/shell.conf (wrong repo). The build is deployed by the harness from cubrid_download_url=$url with the
+#      conf/shell.conf (wrong repo). Cubrid parameters the server build does not know are dropped from the copy
+#      (common/script/strip_unsupported_conf_params; the server build is RERUN_SHELL_SERVER_BUILD_ID, set by
+#      rerun_compat_cci, else BUILD_ID). The build is deployed by the harness from cubrid_download_url=$url with the
 #      template's cubrid_install_role, as in run_shell.sh (a coverage role is refused);
 #   2. up to RERUN_MAX_ENVS reachable test envs are kept, in template order (main host and ssh.relatedhosts
 #      checked over ssh first: one dead env makes the harness QUIT); the others' env.<id>.* keys are pruned. A
@@ -87,7 +89,7 @@ function rerun_shell_run() {
     fi
     conf=$RERUN_FAM_WORK/shell_rerun.conf
     cp -f "$template" "$conf"
-    bash "${CTP_HOME}/common/script/strip_unsupported_conf_params" "$conf"
+    bash "${CTP_HOME}/common/script/strip_unsupported_conf_params" "$conf" "${RERUN_SHELL_SERVER_BUILD_ID:-$BUILD_ID}"
     rerun_on_exit "rm -f '$conf'"
     rerun_secrets_from_conf "$conf"
     if ! rerun_conf_role_guard "$conf"; then

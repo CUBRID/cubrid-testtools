@@ -30,7 +30,14 @@
 # CUBRID refuses a cubrid.conf that has an unknown parameter (PRM_ERR_UNKNOWN_PARAM), so a
 # template shared by every branch can carry a newer parameter only if it is dropped here for
 # older builds. The build id defaults to $BUILD_ID of the test message (e.g. 11.5.0.3235-9fddbdc).
-# A key matches with any prefix: default.cubrid.<name>, env.<id>.cubrid.<name>, ...
+# A key matches with any prefix (default.cubrid.<name>, env.<id>.cubrid.<name>, ...) and in any case,
+# as CUBRID looks parameter names up case-insensitively (prm_find).
+#
+# Only major.minor is compared. A build of the same major.minor made before the parameter was added
+# (e.g. 11.5 develop builds before ha_enable_replication_option, or a feature branch cut before that
+# merge) keeps the line and its server refuses cubrid.conf; remove the line from the template by hand
+# for such a run. The installed build cannot be checked instead: the harness installs it on the test
+# nodes, and 'cubrid paramdump' does not print hidden parameters.
 
 # <parameter name> <first major.minor that has it>
 PARAMS_SINCE="
@@ -53,8 +60,8 @@ echo "$PARAMS_SINCE" | while read name since; do
         continue
     fi
     oldest=`printf '%s\n%s\n' "$since" "$ver" | sort -t. -k1,1n -k2,2n | head -1`
-    if [ "$oldest" != "$since" ] && grep -qE "\.${name}[[:space:]]*=" "$conf"; then
-        sed -i "/\.${name}[[:space:]]*=/d" "$conf"
+    if [ "$oldest" != "$since" ] && grep -qiE "\.${name}[[:space:]]*=" "$conf"; then
+        sed -i "/\.${name}[[:space:]]*=/Id" "$conf"
         echo "[INFO] removed ${name} from ${conf##*/}: build ${build} is older than ${since}"
     fi
 done

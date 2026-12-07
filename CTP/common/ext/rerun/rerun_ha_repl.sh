@@ -28,7 +28,8 @@
 #
 # How the subset runs (research note rerun-isolation-ha-cdc.md, sections 3 and 4):
 #   1. the template is the one run_<fam>.sh uses (<fam>_template_for_<cat>.conf, else <fam>_template.conf), copied
-#      into RERUN_WORK - conf/<fam>_runtime.conf (reused by the continue mode) is never written; runAction <fam>.act
+#      into RERUN_WORK - conf/<fam>_runtime.conf (reused by the continue mode) is never written; cubrid parameters
+#      BUILD_ID does not know are dropped from the copy (common/script/strip_unsupported_conf_params); runAction <fam>.act
 #      when present; the harness deploys the build from cubrid_download_url=$url on the kept env(s), with the
 #      template's cubrid_install_role (a coverage role is refused); legacy (non-git) builds are refused;
 #   2. the controller's checkout ($HOME/cubrid-testcases/sql, or -private for *_ext) is updated with run_git_update

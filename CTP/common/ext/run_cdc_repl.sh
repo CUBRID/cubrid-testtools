@@ -55,6 +55,7 @@ function run_cdc_repl()
    fi
 
    cp -f ${cdc_repl_config_template} ${cdc_repl_fm_test_conf}
+   bash ${CTP_HOME}/common/script/strip_unsupported_conf_params ${cdc_repl_fm_test_conf}
    branch=$BUILD_SCENARIO_BRANCH_GIT
    category=$BUILD_SCENARIOS
   
