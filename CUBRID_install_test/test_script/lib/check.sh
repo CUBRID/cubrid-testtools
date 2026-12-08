@@ -365,8 +365,10 @@ check_sql() {
     log "csql 종료 코드: $rc"
     cat "$RESULT_DIR/test.log"
     [ -s "$RESULT_DIR/csql.err" ] && { log "csql stderr:"; cat "$RESULT_DIR/csql.err"; }
-    # Keep the original (test.log); remove only the time values in a copy and compare (same substitution as the earlier manual answer comparison)
-    sed 's/[0-9]\.[0-9]*[0-9]//g' "$RESULT_DIR/test.log" > "$RESULT_DIR/test.log.cmp"
+    # Keep the original (test.log); remove only the elapsed times "(<seconds> sec)" in a copy and compare.
+    # The earlier manual comparison used s/[0-9]\.[0-9]*[0-9]//g, which left the leading digit of times of 10 seconds or more
+    # (e.g. "(14.137985 sec)" -> "(1 sec)") and failed the comparison.
+    sed 's/([0-9][0-9]*\.[0-9]* sec)/( sec)/g' "$RESULT_DIR/test.log" > "$RESULT_DIR/test.log.cmp"
     diff "$SCRIPT_DIR/sql_test.answer" "$RESULT_DIR/test.log.cmp" > "$RESULT_DIR/sql_test.diff" 2>&1
     drc=$?
     if [ $drc -eq 0 ] && [ $rc -eq 0 ]; then
