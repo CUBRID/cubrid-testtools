@@ -43,7 +43,9 @@ enum
   TIMESTAMPTZ = 36,
   TIMESTAMPLTZ = 37,
   DATETIMETZ = 38,
-  DATETIMELTZ = 39
+  DATETIMELTZ = 39,
+  BFILE = 41,
+  CFILE = 42
 };
 
 typedef struct helper_global HELPER_GLOBAL;
@@ -1470,6 +1472,8 @@ process_changed_column (CUBRID_DATA_ITEM * data_item, int col_idx,
 
 	case BLOB:
 	case CLOB:
+	case BFILE:
+	case CFILE:
 	  *cant_make_sql = 1;
 
 	  break;
@@ -1667,6 +1671,8 @@ process_cond_column (CUBRID_DATA_ITEM * data_item, int col_idx,
 
 	case BLOB:
 	case CLOB:
+	case BFILE:
+	case CFILE:
 	  *cant_make_sql = 1;
 
 	  break;
