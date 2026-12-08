@@ -36,6 +36,7 @@ import com.navercorp.cubridqa.cqt.console.util.ConfigureUtil;
 import com.navercorp.cubridqa.cqt.console.util.CubridConnManager;
 import com.navercorp.cubridqa.cqt.console.util.CubridConnection;
 import com.navercorp.cubridqa.cqt.console.util.EnvGetter;
+import com.navercorp.cubridqa.cqt.console.util.JavaNumberFormat;
 import com.navercorp.cubridqa.cqt.console.util.MyDataSource;
 import com.navercorp.cubridqa.cqt.console.util.MyDriverManager;
 import com.navercorp.cubridqa.cqt.console.util.StringUtil;
@@ -518,11 +519,15 @@ public class ConsoleDAO extends Executor {
 
                     if (paramType.indexOf("OUT") != -1) {
                         Object o = ps.getObject(index);
-                        if ( Test.oracleCompatNumber.equals("on") && isNumeric(o != null ? o.toString() : "")) {
+                        if (Test.oracleCompatNumber.equals("on")
+                                && isNumeric(o != null ? o.toString() : "")) {
                             String s = ps.getString(index);
                             sb.append(s + System.getProperty("line.separator"));
                         } else {
-                            sb.append(o + System.getProperty("line.separator"));
+                            /* APIS-1143: a FLOAT or a DOUBLE as plain() prints it; the rest as before */
+                            Object text =
+                                    (o instanceof Float || o instanceof Double) ? plain(o) : o;
+                            sb.append(text + System.getProperty("line.separator"));
                         }
                         param.setValue(o);
                     }
@@ -573,7 +578,7 @@ public class ConsoleDAO extends Executor {
                                 case Types.CHAR:
                                     ps.setString(index, (String) value);
                                     break;
-                                case Types.VARCHAR: 
+                                case Types.VARCHAR:
                                     ps.setString(index, (String) value);
                                     break;
                                     // case Types.NCHAR:
@@ -620,31 +625,34 @@ public class ConsoleDAO extends Executor {
             String script = sql.getScript().trim().toUpperCase();
             boolean isOnlyJoinGraph = sql.isJoingraph();
             boolean isFullplan = sql.isFullplan();
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method2 =
                         ps.getClass().getMethod("setQueryInfo", new Class[] {boolean.class});
                 method2.invoke(ps, new Object[] {true});
             }
             boolean isRs = false;
-            // [BUG] The plan is not returned when using execute() 
+            // [BUG] The plan is not returned when using execute()
             if (script.startsWith("SELECT")) {
-              ps.executeQuery();
-              isRs = true;
+                ps.executeQuery();
+                isRs = true;
             } else {
-              isRs = ps.execute();
+                isRs = ps.execute();
             }
             getAllResult(ps, isRs, sql);
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method = ps.getClass().getMethod("getQueryplan", new Class[] {});
                 String queryPlan = (String) method.invoke(ps, new Object[] {});
                 queryPlan = queryPlan + System.getProperty("line.separator");
                 if (isOnlyJoinGraph) {
-                      queryPlan = StringUtil.replaceJoingraph(queryPlan);
+                    queryPlan = StringUtil.replaceJoingraph(queryPlan);
                 } else if (isFullplan) {
-                      queryPlan = StringUtil.replaceFullplan(queryPlan);
-                }                
-                else {
-                      queryPlan = StringUtil.replaceQureyPlan(queryPlan);
+                    queryPlan = StringUtil.replaceFullplan(queryPlan);
+                } else {
+                    queryPlan = StringUtil.replaceQureyPlan(queryPlan);
                 }
                 sql.setResult(sql.getResult() + queryPlan);
                 method = null;
@@ -686,17 +694,18 @@ public class ConsoleDAO extends Executor {
             String script = sql.getScript().trim().toUpperCase();
             boolean isOnlyJoinGraph = sql.isJoingraph();
             boolean isFullplan = sql.isFullplan();
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method = st.getClass().getMethod("getQueryplan", stringType);
                 String queryPlan = (String) method.invoke(st, new Object[] {sql.getScript()});
                 queryPlan = queryPlan + System.getProperty("line.separator");
                 if (isOnlyJoinGraph) {
-                      queryPlan = StringUtil.replaceJoingraph(queryPlan);
+                    queryPlan = StringUtil.replaceJoingraph(queryPlan);
                 } else if (isFullplan) {
-                      queryPlan = StringUtil.replaceFullplan(queryPlan);
-                }
-                else {
-                      queryPlan = StringUtil.replaceQureyPlan(queryPlan);
+                    queryPlan = StringUtil.replaceFullplan(queryPlan);
+                } else {
+                    queryPlan = StringUtil.replaceQureyPlan(queryPlan);
                 }
                 sql.setResult(sql.getResult() + queryPlan);
                 method = null;
@@ -885,15 +894,16 @@ public class ConsoleDAO extends Executor {
             while (rs.next()) {
                 for (int i = 0; i < columnCount; i++) {
                     String value;
-                    Object data; 
+                    Object data;
                     int index = i + 1;
                     String columnTypeName = meta.getColumnTypeName(index);
                     int columnType = meta.getColumnType(index);
                     data = rs.getObject(index);
-                    if ( Test.oracleCompatNumber.equals("on") && 
-                         (columnType == Types.DOUBLE || 
-                         columnType == Types.REAL || 
-                         (columnType == Types.OTHER && isNumeric(data != null ? data.toString() : "")))) {
+                    if (Test.oracleCompatNumber.equals("on")
+                            && (columnType == Types.DOUBLE
+                                    || columnType == Types.REAL
+                                    || (columnType == Types.OTHER
+                                            && isNumeric(data != null ? data.toString() : "")))) {
                         value = rs.getString(index);
                     } else {
                         value = getColumnValue(columnType, columnTypeName, data, rs, index);
@@ -933,14 +943,14 @@ public class ConsoleDAO extends Executor {
         }
     }
 
-     private Boolean isNumeric(String str) {
-            try {
-                Double.parseDouble(str);
-                return true;
-            } catch (NumberFormatException e) {
-                return false;
-            }
-     }
+    private Boolean isNumeric(String str) {
+        try {
+            Double.parseDouble(str);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
 
     /**
      * @Title: getColumnValue @Description:Get every column's result.
@@ -977,7 +987,12 @@ public class ConsoleDAO extends Executor {
                         String tableName = (String) method2.invoke(oid, objects);
                         sb.append(tableName);
                     } catch (Exception e) {
-                        sb.append(value.toString());
+                        /*
+                         * APIS-1143: not an OID. A value of a column with no type of its own (the
+                         * value of a CALL, an expression of host variables) prints as a value of its
+                         * type does: plain(), so a FLOAT or a DOUBLE as JDK 19 prints it.
+                         */
+                        sb.append(plain(value));
                     }
                 } else {
                     Method method = rs.getClass().getMethod("getCollection", intType);
@@ -1005,17 +1020,37 @@ public class ConsoleDAO extends Executor {
                             byte[] bytes = (byte[]) o;
                             sb.append(StringUtil.toHexString(bytes) + ",");
                         } else {
-                            sb.append(o + ",");
+                            sb.append(plain(o) + ",");
                         }
                     }
                 }
             } else {
-                sb.append(value.toString());
+                sb.append(plain(value));
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
         return sb.toString();
+    }
+
+    /**
+     * APIS-1143: a NUMERIC prints with all its digits and no exponent (BigDecimal.toPlainString),
+     * as csql and CCI print it: 0.0000000000, not 0E-10. A FLOAT or a DOUBLE prints as
+     * Float.toString/Double.toString give it since JDK 19 whatever the JDK (JavaNumberFormat), so
+     * that the answer does not depend on it: 2.1474836E9, not the 2.14748365E9 of JDK 8. Every
+     * other value prints with toString.
+     */
+    private static String plain(Object value) {
+        if (value instanceof java.math.BigDecimal) {
+            return ((java.math.BigDecimal) value).toPlainString();
+        }
+        if (value instanceof Float) {
+            return JavaNumberFormat.toString(((Float) value).floatValue());
+        }
+        if (value instanceof Double) {
+            return JavaNumberFormat.toString(((Double) value).doubleValue());
+        }
+        return String.valueOf(value);
     }
 
     public List<String> getConnList() {
