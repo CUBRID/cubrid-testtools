@@ -234,7 +234,6 @@ mkdir_r (const char *path, const char *res)
 
   char *temp = strdup (path);
   char *pos = temp;
-  char *str = NULL;
   char *tmp = NULL;
   pos = pos + strlen (res);
 
@@ -907,7 +906,7 @@ strindex (const char *s, const char *t)
 void
 trannum (char *plan)
 {
-  int i = 0, j = 0, k = 0;
+  int i = 0, j = 0;
   int length;
   char *p;
   length = strlen (plan);
@@ -1510,7 +1509,6 @@ readFile (char *fileName)
 {
   FILE *sql_file;
   int sql_len = 0;
-  int ascii1 = 0, ascii2 = 0;
   char line[MAX_SQL_LEN];
   char sql_buf[MAXLINELENGH];
   bool hasqp = 0, hasjg = 0, hasfullp = 0;
@@ -1954,7 +1952,6 @@ dumptable (FILE * fp, int req, int con, bool hasqueryplan, bool onlyjoingraph, b
   int res = 0;
   int ind = 0, index_count = 0, col_count = 0, setsize = -1, index_set = 0;
   int u_type = 0, itemp = 0;
-  static int seq2 = 0;
   void *buffer;
   char buffertemp[1024];
   float f;
@@ -2515,13 +2512,10 @@ _END:
 int
 execute (FILE * fp, int conn, const SqlStateStruce *pSqlState)
 {
-  static int seq = 0;
   int req = 0, res = 0, ret = 0;
-  int execute_result = 0;
   T_CCI_ERROR error;
   int col_count = 0;
   char *plan = NULL;
-  T_CCI_COL_INFO *res_col_info;
   T_CCI_SQLX_CMD cmd_type;
   char *server_output_buffer = NULL;
   char *sql = pSqlState->sql;
@@ -2573,7 +2567,7 @@ execute (FILE * fp, int conn, const SqlStateStruce *pSqlState)
     }
 
   //getting column information when the prepared statement is the SELECT query
-  res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+  (void) cci_get_result_info (req, &cmd_type, &col_count);
   if (cmd_type == CUBRID_STMT_SELECT || cmd_type == CUBRID_STMT_CALL || cmd_type == CUBRID_STMT_EVALUATE
       || cmd_type == CUBRID_STMT_GET_STATS)
     {
@@ -2627,7 +2621,7 @@ execute (FILE * fp, int conn, const SqlStateStruce *pSqlState)
 	  goto _END;
 	}
 
-      res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+      (void) cci_get_result_info (req, &cmd_type, &col_count);
       if (cmd_type == CUBRID_STMT_SELECT || cmd_type == CUBRID_STMT_CALL)
 	{
 	  dumptable (fp, req, conn, hasqueryplan, onlyjoingraph, hasfullplan);
@@ -2757,7 +2751,6 @@ executebind (FILE * fp, int conn, char *param, const SqlStateStruce *pSqlState)
   int i;
   T_CCI_ERROR error;
   int col_count = 0;
-  T_CCI_COL_INFO *res_col_info;
   T_CCI_SQLX_CMD cmd_type;
   char *server_output_buffer = NULL;
   char *sql = pSqlState->sql;
@@ -2832,7 +2825,7 @@ executebind (FILE * fp, int conn, char *param, const SqlStateStruce *pSqlState)
       goto _END;
     }
 
-  res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+  (void) cci_get_result_info (req, &cmd_type, &col_count);
   if (cmd_type == CUBRID_STMT_SELECT)
     {
       dumptable (fp, req, conn, hasqueryplan, onlyjoingraph, hasfullplan);
@@ -2857,7 +2850,7 @@ executebind (FILE * fp, int conn, char *param, const SqlStateStruce *pSqlState)
 	      ret = -1;
 	      goto _END;
 	    }
-	  res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+	  (void) cci_get_result_info (req, &cmd_type, &col_count);
 	  if (cmd_type == CUBRID_STMT_SELECT || cmd_type == CUBRID_STMT_CALL)
 	    {
 	      dumptable (fp, req, conn, hasqueryplan, onlyjoingraph, hasfullplan);
@@ -3394,11 +3387,11 @@ getanswerfile (const char *casename)
   memset (p, 0, len);
   p = strncpy (p, casename, len_p1);
   p += len_p1;
-  p = strncpy (p, "/answers/", strlen ("/answers/"));
+  p = memcpy (p, "/answers/", strlen ("/answers/"));
   p += strlen ("/answers/");
   p = strncpy (p, p2, len_p2);
   p += len_p2;
-  p = strncpy (p, "answer", strlen ("answer"));
+  p = memcpy (p, "answer", strlen ("answer"));
 
   ext_answer_str = malloc (strlen (answer_str) + strlen ("_cci") + 1);
   strcpy (ext_answer_str, answer_str);
@@ -3423,7 +3416,6 @@ getRelativeCasePath (char *filename)
 
   char *res = NULL;
   int len = 0;
-  char *pos = NULL;
 
   if (strstr (filename, "/scenario/"))
     {
@@ -3491,8 +3483,6 @@ main (int argc, char *argv[])
   int sql_count;
   int rs = -1;
   char *result;
-  char *ans_file = NULL;
-  char *test_type = NULL;
   char *urlproperty = NULL;
   long start_time, end_time, elapse_time;
   if (argc < 4)
@@ -3503,7 +3493,6 @@ main (int argc, char *argv[])
 
   port = atoi (argv[1]);
   dbname = argv[2];
-  test_type = argv[3];
   char *filename = argv[4];
   result = argv[5];
   urlproperty = argv[6];
@@ -3571,7 +3560,6 @@ main (int argc, char *argv[])
       fprintf (result_recorder, "TestCase: %s", case_file);
       fprintf (result_recorder, "\t%s:%ld\n", ":NOK", elapse_time);
       char *result_p = NULL;
-      char *pos = NULL;
 
       //mkdir folder for result, and create result file for failed cases
       result_p = merge_result_path (result, resname);
