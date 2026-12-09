@@ -2511,11 +2511,47 @@ find_table_name (char *sql_buf, char *table_name)
       s++;
     }
 
-  e = s;
-
-  while (*e != ' ' && *e != '(' && *e != '\n' && *e != '\0')
+  /* The name may be quoted ([t], "t", `t`) and owner-qualified (dba.t, [dba].[t]); _db_class.class_name has neither. */
+  for (;;)
     {
-      e++;
+      char close = '\0';
+      char *next;
+
+      if (*s == '[')
+	{
+	  close = ']';
+	}
+      else if (*s == '"' || *s == '`')
+	{
+	  close = *s;
+	}
+
+      if (close != '\0')
+	{
+	  s++;
+	  e = strchr (s, close);
+	  if (e == NULL)
+	    {
+	      e = s + strlen (s);
+	    }
+	  next = (*e != '\0') ? e + 1 : e;
+	}
+      else
+	{
+	  e = s;
+	  while (*e != ' ' && *e != '(' && *e != '.' && *e != ';' && *e != '\n' && *e != '\0')
+	    {
+	      e++;
+	    }
+	  next = e;
+	}
+
+      if (*next != '.')
+	{
+	  break;
+	}
+
+      s = next + 1;		/* skip the owner name */
     }
 
   *e = '\0';
