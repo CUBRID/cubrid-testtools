@@ -524,9 +524,13 @@ public class ConsoleDAO extends Executor {
                             String s = ps.getString(index);
                             sb.append(s + System.getProperty("line.separator"));
                         } else {
-                            /* APIS-1143: a FLOAT or a DOUBLE as plain() prints it; the rest as before */
+                            /* APIS-1143: a FLOAT, a DOUBLE or a NUMERIC as plain() prints it; the rest as before */
                             Object text =
-                                    (o instanceof Float || o instanceof Double) ? plain(o) : o;
+                                    (o instanceof Float
+                                                    || o instanceof Double
+                                                    || o instanceof java.math.BigDecimal)
+                                            ? plain(o)
+                                            : o;
                             sb.append(text + System.getProperty("line.separator"));
                         }
                         param.setValue(o);

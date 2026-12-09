@@ -234,7 +234,6 @@ mkdir_r (const char *path, const char *res)
 
   char *temp = strdup (path);
   char *pos = temp;
-  char *str = NULL;
   char *tmp = NULL;
   pos = pos + strlen (res);
 
@@ -907,7 +906,7 @@ strindex (const char *s, const char *t)
 void
 trannum (char *plan)
 {
-  int i = 0, j = 0, k = 0;
+  int i = 0, j = 0;
   int length;
   char *p;
   length = strlen (plan);
@@ -1362,7 +1361,7 @@ bind_parameters (int req, const char *param_line, int is_call, int *outs, int *n
 	      res = cci_bind_param (req, idx, CCI_A_TYPE_DOUBLE, &x, CCI_U_TYPE_DOUBLE, CCI_BIND_PTR);
 	    }
 	  else
-	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, CCI_BIND_PTR);
+	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, 0);
 	}
       else
 	{
@@ -1371,7 +1370,7 @@ bind_parameters (int req, const char *param_line, int is_call, int *outs, int *n
 	  if (isnull)
 	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, NULL, CCI_U_TYPE_NULL, 0);
 	  else if (jt == JT_CHAR || jt == JT_VARCHAR || jt == JT_BIT || jt == JT_OTHER)
-	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, CCI_BIND_PTR);
+	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, 0);
 	  else if (jt == JT_NUMERIC || jt == JT_DOUBLE)
 	    {
 	      double x = strtod (v, NULL);
@@ -1510,7 +1509,6 @@ readFile (char *fileName)
 {
   FILE *sql_file;
   int sql_len = 0;
-  int ascii1 = 0, ascii2 = 0;
   char line[MAX_SQL_LEN];
   char sql_buf[MAXLINELENGH];
   bool hasqp = 0, hasjg = 0, hasfullp = 0;
@@ -1949,12 +1947,11 @@ formatfullplan (FILE * fp, char *queryPlan)
 
 
 int
-dumptable (FILE * fp, int req, char con, bool hasqueryplan, bool onlyjoingraph, bool hasfullplan)
+dumptable (FILE * fp, int req, int con, bool hasqueryplan, bool onlyjoingraph, bool hasfullplan)
 {
   int res = 0;
   int ind = 0, index_count = 0, col_count = 0, setsize = -1, index_set = 0;
   int u_type = 0, itemp = 0;
-  static int seq2 = 0;
   void *buffer;
   char buffertemp[1024];
   float f;
@@ -2285,20 +2282,20 @@ _DUMPTABLE_ERROR:return -1;
 }
 
 static int
-set_server_message (FILE * fp, char conn, bool on)
+set_server_message (FILE * fp, int conn, bool on)
 {
-  char sql[20];
+  char sql[64];		/* "call DBMS_OUTPUT.disable()" alone is 27 bytes */
   int req, res = 0;
   T_CCI_ERROR error;
   
   /* if phase-1 */
   if (on)
     {
-      sprintf (sql, "call DBMS_OUTPUT.enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
+      snprintf (sql, sizeof (sql), "call DBMS_OUTPUT.enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
     }
   else
     {
-      sprintf (sql, "call DBMS_OUTPUT.disable()");
+      snprintf (sql, sizeof (sql), "call DBMS_OUTPUT.disable()");
     }
 
   req = cci_prepare (conn, sql, CCI_PREPARE_CALL, &error);
@@ -2307,11 +2304,11 @@ set_server_message (FILE * fp, char conn, bool on)
       /* if phase-0 */
       if (on)
         {
-          sprintf (sql, "call enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
+          snprintf (sql, sizeof (sql), "call enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
         }
       else
         {
-          sprintf (sql, "call disable()");
+          snprintf (sql, sizeof (sql), "call disable()");
         }
       req = cci_prepare (conn, sql, CCI_PREPARE_CALL, &error);
       if (req < 0)
@@ -2342,7 +2339,7 @@ _END:
 }
 
 static char *
-get_server_output (FILE * fp, char conn)
+get_server_output (FILE * fp, int conn)
 {
   int req = 0, res = 0;
   T_CCI_ERROR error;
@@ -2513,15 +2510,12 @@ _END:
 
 
 int
-execute (FILE * fp, char conn, const SqlStateStruce *pSqlState)
+execute (FILE * fp, int conn, const SqlStateStruce *pSqlState)
 {
-  static int seq = 0;
   int req = 0, res = 0, ret = 0;
-  int execute_result = 0;
   T_CCI_ERROR error;
   int col_count = 0;
   char *plan = NULL;
-  T_CCI_COL_INFO *res_col_info;
   T_CCI_SQLX_CMD cmd_type;
   char *server_output_buffer = NULL;
   char *sql = pSqlState->sql;
@@ -2573,7 +2567,7 @@ execute (FILE * fp, char conn, const SqlStateStruce *pSqlState)
     }
 
   //getting column information when the prepared statement is the SELECT query
-  res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+  (void) cci_get_result_info (req, &cmd_type, &col_count);
   if (cmd_type == CUBRID_STMT_SELECT || cmd_type == CUBRID_STMT_CALL || cmd_type == CUBRID_STMT_EVALUATE
       || cmd_type == CUBRID_STMT_GET_STATS)
     {
@@ -2627,7 +2621,7 @@ execute (FILE * fp, char conn, const SqlStateStruce *pSqlState)
 	  goto _END;
 	}
 
-      res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+      (void) cci_get_result_info (req, &cmd_type, &col_count);
       if (cmd_type == CUBRID_STMT_SELECT || cmd_type == CUBRID_STMT_CALL)
 	{
 	  dumptable (fp, req, conn, hasqueryplan, onlyjoingraph, hasfullplan);
@@ -2746,7 +2740,7 @@ print_error (FILE * fp, T_CCI_ERROR * error)
  *    asked for: the CAS compiles it again at execution with its host variables and keeps that plan.
  */
 int
-executebind (FILE * fp, char conn, char *param, const SqlStateStruce *pSqlState)
+executebind (FILE * fp, int conn, char *param, const SqlStateStruce *pSqlState)
 {
   int req = 0;
   int res = 0;
@@ -2757,7 +2751,6 @@ executebind (FILE * fp, char conn, char *param, const SqlStateStruce *pSqlState)
   int i;
   T_CCI_ERROR error;
   int col_count = 0;
-  T_CCI_COL_INFO *res_col_info;
   T_CCI_SQLX_CMD cmd_type;
   char *server_output_buffer = NULL;
   char *sql = pSqlState->sql;
@@ -2832,10 +2825,15 @@ executebind (FILE * fp, char conn, char *param, const SqlStateStruce *pSqlState)
       goto _END;
     }
 
-  res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+  (void) cci_get_result_info (req, &cmd_type, &col_count);
   if (cmd_type == CUBRID_STMT_SELECT)
     {
       dumptable (fp, req, conn, hasqueryplan, onlyjoingraph, hasfullplan);
+    }
+  else if (cmd_type == CUBRID_STMT_CALL)
+    {
+      /* cqt runs it with prepareStatement() and prints its result set as an empty line */
+      fprintf (fp, "\n");
     }
   else
     {
@@ -2852,7 +2850,7 @@ executebind (FILE * fp, char conn, char *param, const SqlStateStruce *pSqlState)
 	      ret = -1;
 	      goto _END;
 	    }
-	  res_col_info = cci_get_result_info (req, &cmd_type, &col_count);
+	  (void) cci_get_result_info (req, &cmd_type, &col_count);
 	  if (cmd_type == CUBRID_STMT_SELECT || cmd_type == CUBRID_STMT_CALL)
 	    {
 	      dumptable (fp, req, conn, hasqueryplan, onlyjoingraph, hasfullplan);
@@ -3000,7 +2998,8 @@ reset_system_parameters (int conn)
  * names no connection runs on the connection of the statement before it. At the end of the script cqt
  * commits every connection; the named ones are committed and closed here.
  */
-#define MAX_NAMED_CONN 16
+/* cqt has no limit; a script names far fewer, and each one holds a CAS of the broker */
+#define MAX_NAMED_CONN 100
 static struct
 {
   char name[MAX_LEN];
@@ -3027,13 +3026,13 @@ named_connection (int main_conn, const char *name)
   if (n_named_conn >= MAX_NAMED_CONN)
     {
       fprintf (stdout, "connection %s: more than %d named connections\n", name, MAX_NAMED_CONN);
-      return -1;
+      return -1;		/* not a CCI error: the limit of this program */
     }
   conn = cci_connect_with_url (url, user, passwd);
   if (conn < 0)
     {
       fprintf (stdout, "connection %s: cci_connect_with_url error %d (%s)\n", name, conn, get_err_msg (conn));
-      return -1;
+      return conn;		/* the CCI error code */
     }
   reset_system_parameters (conn);
   snprintf (named_conn[n_named_conn].name, sizeof (named_conn[n_named_conn].name), "%s", name);
@@ -3060,6 +3059,7 @@ int
 test (FILE * fp)
 {
   int conn = -1, main_conn = -1, req = 0, res = 0;
+  int conn_failed = 0;		/* the error of the connection last named, when it could not be made */
   int sql_count = 0, length = 0, count = 0;
   int MAX_RETRY_COUNT = 50;
   T_CCI_ERROR error;
@@ -3095,13 +3095,21 @@ test (FILE * fp)
       if (sqlstate[sql_count].connname != NULL)
 	{
 	  int named = named_connection (main_conn, sqlstate[sql_count].connname);
-	  if (named >= 0)
+	  conn_failed = (named < 0) ? named : 0;
+	  if (!conn_failed)
 	    {
 	      conn = named;
 	    }
 	}
       if ((length = strlen (sqlstate[sql_count].sql)) <= 2)
 	{
+	  continue;
+	}
+      if (conn_failed)
+	{
+	  /* the connection last named could not be made: run nothing on another one until a statement names one */
+	  fprintf (fp, "===================================================\n");
+	  fprintf (fp, "Error:%d\n", conn_failed);
 	  continue;
 	}
       const char *cs = sqlstate[sql_count].sql;
@@ -3379,11 +3387,11 @@ getanswerfile (const char *casename)
   memset (p, 0, len);
   p = strncpy (p, casename, len_p1);
   p += len_p1;
-  p = strncpy (p, "/answers/", strlen ("/answers/"));
+  p = memcpy (p, "/answers/", strlen ("/answers/"));
   p += strlen ("/answers/");
   p = strncpy (p, p2, len_p2);
   p += len_p2;
-  p = strncpy (p, "answer", strlen ("answer"));
+  p = memcpy (p, "answer", strlen ("answer"));
 
   ext_answer_str = malloc (strlen (answer_str) + strlen ("_cci") + 1);
   strcpy (ext_answer_str, answer_str);
@@ -3408,7 +3416,6 @@ getRelativeCasePath (char *filename)
 
   char *res = NULL;
   int len = 0;
-  char *pos = NULL;
 
   if (strstr (filename, "/scenario/"))
     {
@@ -3476,8 +3483,6 @@ main (int argc, char *argv[])
   int sql_count;
   int rs = -1;
   char *result;
-  char *ans_file = NULL;
-  char *test_type = NULL;
   char *urlproperty = NULL;
   long start_time, end_time, elapse_time;
   if (argc < 4)
@@ -3488,7 +3493,6 @@ main (int argc, char *argv[])
 
   port = atoi (argv[1]);
   dbname = argv[2];
-  test_type = argv[3];
   char *filename = argv[4];
   result = argv[5];
   urlproperty = argv[6];
@@ -3556,7 +3560,6 @@ main (int argc, char *argv[])
       fprintf (result_recorder, "TestCase: %s", case_file);
       fprintf (result_recorder, "\t%s:%ld\n", ":NOK", elapse_time);
       char *result_p = NULL;
-      char *pos = NULL;
 
       //mkdir folder for result, and create result file for failed cases
       result_p = merge_result_path (result, resname);
