@@ -1362,7 +1362,7 @@ bind_parameters (int req, const char *param_line, int is_call, int *outs, int *n
 	      res = cci_bind_param (req, idx, CCI_A_TYPE_DOUBLE, &x, CCI_U_TYPE_DOUBLE, CCI_BIND_PTR);
 	    }
 	  else
-	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, CCI_BIND_PTR);
+	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, 0);
 	}
       else
 	{
@@ -1371,7 +1371,7 @@ bind_parameters (int req, const char *param_line, int is_call, int *outs, int *n
 	  if (isnull)
 	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, NULL, CCI_U_TYPE_NULL, 0);
 	  else if (jt == JT_CHAR || jt == JT_VARCHAR || jt == JT_BIT || jt == JT_OTHER)
-	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, CCI_BIND_PTR);
+	    res = cci_bind_param (req, idx, CCI_A_TYPE_STR, (void *) v, CCI_U_TYPE_STRING, 0);
 	  else if (jt == JT_NUMERIC || jt == JT_DOUBLE)
 	    {
 	      double x = strtod (v, NULL);
@@ -2837,6 +2837,11 @@ executebind (FILE * fp, char conn, char *param, const SqlStateStruce *pSqlState)
     {
       dumptable (fp, req, conn, hasqueryplan, onlyjoingraph, hasfullplan);
     }
+  else if (cmd_type == CUBRID_STMT_CALL)
+    {
+      /* cqt runs it with prepareStatement() and prints its result set as an empty line */
+      fprintf (fp, "\n");
+    }
   else
     {
       fprintf (fp, "%d\n", res);
@@ -3000,7 +3005,8 @@ reset_system_parameters (int conn)
  * names no connection runs on the connection of the statement before it. At the end of the script cqt
  * commits every connection; the named ones are committed and closed here.
  */
-#define MAX_NAMED_CONN 16
+/* cqt has no limit; a connection handle goes through a char (executebind, execute), so keep under 127 */
+#define MAX_NAMED_CONN 100
 static struct
 {
   char name[MAX_LEN];
@@ -3095,10 +3101,14 @@ test (FILE * fp)
       if (sqlstate[sql_count].connname != NULL)
 	{
 	  int named = named_connection (main_conn, sqlstate[sql_count].connname);
-	  if (named >= 0)
+	  if (named < 0)
 	    {
-	      conn = named;
+	      /* never run the statement on another connection */
+	      fprintf (fp, "===================================================\n");
+	      fprintf (fp, "Error:%d\n", named);
+	      continue;
 	    }
+	  conn = named;
 	}
       if ((length = strlen (sqlstate[sql_count].sql)) <= 2)
 	{
