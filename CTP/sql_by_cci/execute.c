@@ -3066,6 +3066,7 @@ int
 test (FILE * fp)
 {
   int conn = -1, main_conn = -1, req = 0, res = 0;
+  int conn_failed = 0;		/* the connection last named could not be made */
   int sql_count = 0, length = 0, count = 0;
   int MAX_RETRY_COUNT = 50;
   T_CCI_ERROR error;
@@ -3101,17 +3102,21 @@ test (FILE * fp)
       if (sqlstate[sql_count].connname != NULL)
 	{
 	  int named = named_connection (main_conn, sqlstate[sql_count].connname);
-	  if (named < 0)
+	  conn_failed = (named < 0);
+	  if (!conn_failed)
 	    {
-	      /* never run the statement on another connection */
-	      fprintf (fp, "===================================================\n");
-	      fprintf (fp, "Error:%d\n", named);
-	      continue;
+	      conn = named;
 	    }
-	  conn = named;
 	}
       if ((length = strlen (sqlstate[sql_count].sql)) <= 2)
 	{
+	  continue;
+	}
+      if (conn_failed)
+	{
+	  /* the connection last named could not be made: run nothing on another one until a statement names one */
+	  fprintf (fp, "===================================================\n");
+	  fprintf (fp, "Error:-1\n");
 	  continue;
 	}
       const char *cs = sqlstate[sql_count].sql;
