@@ -1949,7 +1949,7 @@ formatfullplan (FILE * fp, char *queryPlan)
 
 
 int
-dumptable (FILE * fp, int req, char con, bool hasqueryplan, bool onlyjoingraph, bool hasfullplan)
+dumptable (FILE * fp, int req, int con, bool hasqueryplan, bool onlyjoingraph, bool hasfullplan)
 {
   int res = 0;
   int ind = 0, index_count = 0, col_count = 0, setsize = -1, index_set = 0;
@@ -2285,20 +2285,20 @@ _DUMPTABLE_ERROR:return -1;
 }
 
 static int
-set_server_message (FILE * fp, char conn, bool on)
+set_server_message (FILE * fp, int conn, bool on)
 {
-  char sql[20];
+  char sql[64];		/* "call DBMS_OUTPUT.disable()" alone is 27 bytes */
   int req, res = 0;
   T_CCI_ERROR error;
   
   /* if phase-1 */
   if (on)
     {
-      sprintf (sql, "call DBMS_OUTPUT.enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
+      snprintf (sql, sizeof (sql), "call DBMS_OUTPUT.enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
     }
   else
     {
-      sprintf (sql, "call DBMS_OUTPUT.disable()");
+      snprintf (sql, sizeof (sql), "call DBMS_OUTPUT.disable()");
     }
 
   req = cci_prepare (conn, sql, CCI_PREPARE_CALL, &error);
@@ -2307,11 +2307,11 @@ set_server_message (FILE * fp, char conn, bool on)
       /* if phase-0 */
       if (on)
         {
-          sprintf (sql, "call enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
+          snprintf (sql, sizeof (sql), "call enable(%d)", DBMS_OUTPUT_BUFFER_SIZE);
         }
       else
         {
-          sprintf (sql, "call disable()");
+          snprintf (sql, sizeof (sql), "call disable()");
         }
       req = cci_prepare (conn, sql, CCI_PREPARE_CALL, &error);
       if (req < 0)
@@ -2342,7 +2342,7 @@ _END:
 }
 
 static char *
-get_server_output (FILE * fp, char conn)
+get_server_output (FILE * fp, int conn)
 {
   int req = 0, res = 0;
   T_CCI_ERROR error;
@@ -2513,7 +2513,7 @@ _END:
 
 
 int
-execute (FILE * fp, char conn, const SqlStateStruce *pSqlState)
+execute (FILE * fp, int conn, const SqlStateStruce *pSqlState)
 {
   static int seq = 0;
   int req = 0, res = 0, ret = 0;
@@ -2746,7 +2746,7 @@ print_error (FILE * fp, T_CCI_ERROR * error)
  *    asked for: the CAS compiles it again at execution with its host variables and keeps that plan.
  */
 int
-executebind (FILE * fp, char conn, char *param, const SqlStateStruce *pSqlState)
+executebind (FILE * fp, int conn, char *param, const SqlStateStruce *pSqlState)
 {
   int req = 0;
   int res = 0;
@@ -3005,7 +3005,7 @@ reset_system_parameters (int conn)
  * names no connection runs on the connection of the statement before it. At the end of the script cqt
  * commits every connection; the named ones are committed and closed here.
  */
-/* cqt has no limit; a connection handle goes through a char (executebind, execute), so keep under 127 */
+/* cqt has no limit; a script names far fewer, and each one holds a CAS of the broker */
 #define MAX_NAMED_CONN 100
 static struct
 {
@@ -3033,13 +3033,13 @@ named_connection (int main_conn, const char *name)
   if (n_named_conn >= MAX_NAMED_CONN)
     {
       fprintf (stdout, "connection %s: more than %d named connections\n", name, MAX_NAMED_CONN);
-      return -1;
+      return -1;		/* not a CCI error: the limit of this program */
     }
   conn = cci_connect_with_url (url, user, passwd);
   if (conn < 0)
     {
       fprintf (stdout, "connection %s: cci_connect_with_url error %d (%s)\n", name, conn, get_err_msg (conn));
-      return -1;
+      return conn;		/* the CCI error code */
     }
   reset_system_parameters (conn);
   snprintf (named_conn[n_named_conn].name, sizeof (named_conn[n_named_conn].name), "%s", name);
@@ -3066,7 +3066,7 @@ int
 test (FILE * fp)
 {
   int conn = -1, main_conn = -1, req = 0, res = 0;
-  int conn_failed = 0;		/* the connection last named could not be made */
+  int conn_failed = 0;		/* the error of the connection last named, when it could not be made */
   int sql_count = 0, length = 0, count = 0;
   int MAX_RETRY_COUNT = 50;
   T_CCI_ERROR error;
@@ -3102,7 +3102,7 @@ test (FILE * fp)
       if (sqlstate[sql_count].connname != NULL)
 	{
 	  int named = named_connection (main_conn, sqlstate[sql_count].connname);
-	  conn_failed = (named < 0);
+	  conn_failed = (named < 0) ? named : 0;
 	  if (!conn_failed)
 	    {
 	      conn = named;
@@ -3116,7 +3116,7 @@ test (FILE * fp)
 	{
 	  /* the connection last named could not be made: run nothing on another one until a statement names one */
 	  fprintf (fp, "===================================================\n");
-	  fprintf (fp, "Error:-1\n");
+	  fprintf (fp, "Error:%d\n", conn_failed);
 	  continue;
 	}
       const char *cs = sqlstate[sql_count].sql;
