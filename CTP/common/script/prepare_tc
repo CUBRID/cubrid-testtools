@@ -86,7 +86,7 @@ if [ ! -e "$dir/.git" ]; then
 fi
 cd "$dir" || fail "cannot enter $dir"
 
-# The [checkout] line names -r, so a clone of another repository must not pass under that name.
+# The [checkout] line names -r, so a clone of a repository with another name must not pass under that name.
 url=$(git config --get remote.origin.url) || fail "$dir has no origin remote"
 name=${url%/}
 name=${name%.git}
