@@ -42,8 +42,18 @@ function usage()
     echo ""
 }
 
+function quit_update()
+{
+    echo "ERROR: $1"
+    rm -f checkout.log >/dev/null 2>&1
+    git remote rm auto_update_url 2>/dev/null
+    cd $curDir
+    exit 1
+}
+
 
 if [ $# -eq 0 ];then
+    echo "ERROR: no arguments"
     usage
     exit 1
 fi
@@ -57,15 +67,16 @@ while getopts "f:b:t:h:" opt; do
          branch_name="$OPTARG"
          ;;
       \?)
+         echo "ERROR: unknown option"
          usage
          exit 1
          ;;
       esac
 done
 
-[ ! -d "$local_git_source_home" ] && echo "please confirm your scenario $local_git_source_home is correct or not!" && exit 1
-[ -z "$branch_name" ] && echo "please branch_name parameter!" && exit 1
-[ ! -f ${CTP_HOME}/conf/common.conf ] && echo "please confirm ${CTP_HOME}/conf/common.conf exist or not!" && exit 1
+[ ! -d "$local_git_source_home" ] && echo "ERROR: test case directory not found: $local_git_source_home" && exit 1
+[ -z "$branch_name" ] && echo "ERROR: no branch name (-b)" && exit 1
+[ ! -f ${CTP_HOME}/conf/common.conf ] && echo "ERROR: file not found: ${CTP_HOME}/conf/common.conf" && exit 1
 
 gitUser=`ini ${CTP_HOME}/conf/common.conf 'git_user'|tr -d '\r'`
 gitPwd=`ini ${CTP_HOME}/conf/common.conf 'git_pwd'|tr -d '\r'`
@@ -76,6 +87,25 @@ git config --global user.name "${gitUser}"
 git config --global user.email "$gitMail"
 
 cd $local_git_source_home
+repo=`git config --get remote.origin.url`
+repo=${repo%/}
+repo=${repo%.git}
+repo=${repo##*/}
+
+# init.sh reads the TC pin table of a develop or feature/** build once per message
+if [ -n "$TC_PIN_BRANCH" ] && [ "$branch_name" == "$TC_PIN_BRANCH" ]; then
+    [ -n "$TC_PIN_ERROR" ] && echo "ERROR: no TC pin for this build: the consumer log has the reason" && exit 1
+    pin_var=TC_PIN_`echo $repo | tr 'a-z-' 'A-Z_'`
+    [ -z "${!pin_var}" ] && echo "ERROR: the TC pin has no $repo commit" && exit 1
+    # the origin of a test case clone holds no account, and the account must not be written into it
+    auth=()
+    [ -n "$gitUser" ] && auth=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.https://${gitUser}:${gitPwd}@github.com/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/)
+    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -b $branch_name -s ${!pin_var}
+    rc=$?
+    cd $curDir
+    exit $rc
+fi
+
 originalUrl=`git remote -v|egrep "^origin[[:blank:]]" |awk '{print $2}'|head -n 1|tr -d ' '`
 urlSuffer=${originalUrl#*github.com}
 urlWithAuthen="https://${gitUser}:${gitPwd}@github.com${urlSuffer}"
@@ -111,28 +141,37 @@ else
 fi
 
 git branch -D $local_branch_name
+retry_idx=1
 while true
 do
-    timeout 600s git fetch auto_update_url "+refs/heads/${branch_name}:refs/remotes/auto_update_url/${branch_name}"
+    timeout 600s git fetch -q auto_update_url "+refs/heads/${branch_name}:refs/remotes/auto_update_url/${branch_name}"
     if [ $? -eq 0 ];then
          break
     fi
+    [ $retry_idx -ge 3 ] && quit_update "git fetch failed 3 times: $branch_name"
+    let retry_idx++
     sleep 3
 done
 
-echo Begin to check out test cases:
-echo git checkout -f -b $local_branch_name -t auto_update_url/$branch_name
+start_point=auto_update_url/$branch_name
 
+echo Begin to check out test cases:
+echo git checkout -f -B $local_branch_name $start_point
+
+retry_idx=1
 while true
 do
-    git checkout -f -b $local_branch_name -t auto_update_url/$branch_name 2>checkout.log
-    fail=`cat checkout.log|grep "^error" | grep "not uptodate. Cannot merge" | head -n 1 | awk -F "'" '{print $2}'`
-    if [ "$fail" == "" ]; then
+    git checkout -f -B $local_branch_name $start_point 2>checkout.log
+    if [ $? -eq 0 ]; then
         break
-    else
+    fi
+    cat checkout.log
+    [ $retry_idx -ge 3 ] && quit_update "git checkout failed 3 times: $branch_name"
+    let retry_idx++
+    fail=`cat checkout.log|grep "^error" | grep "not uptodate. Cannot merge" | head -n 1 | awk -F "'" '{print $2}'`
+    if [ "$fail" != "" ]; then
         fail="`git rev-parse --show-toplevel`/$fail"
         if [ -f "$fail" ]; then
-            cat checkout.log
             echo =\> attempt to fix by deleting $fail.
             rm -f "$fail"
         fi
@@ -140,6 +179,9 @@ do
 done
 
 rm -f checkout.log >/dev/null 2>&1
+
+# shell and isolation TestCaseGithub take the [checkout] line as the sign of success
+echo "[checkout] $repo @ $branch_name -> `git rev-parse HEAD`"
 
 git branch | grep  temp_branch | xargs -i git branch -D {}
 

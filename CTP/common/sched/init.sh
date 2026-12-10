@@ -70,6 +70,27 @@ function analyzeMessageInfo() {
  	fi 
 }
 
+# A develop or feature/** build reads the TC pin table once per message. Every TC checkout of the
+# run takes the commits it gives (run_git_update, here and on the workers). Release branches and
+# store_99 (manual builds) take the tip.
+function exportTcPin() {
+    local pin
+    [ "$BUILD_STORE_ID" != "store_99" ] || return 0
+    case $BUILD_SCENARIO_BRANCH_GIT in
+    develop | feature/*) ;;
+    *) return 0 ;;
+    esac
+    export TC_PIN_BRANCH=$BUILD_SCENARIO_BRANCH_GIT
+    if ! pin=`${CTP_HOME}/common/script/read_tc_pin -b "$TC_PIN_BRANCH" -e "${BUILD_ID##*-}"`; then
+        # run_git_update stops on this value, so tests that take no TC still run
+        export TC_PIN_ERROR=1
+        return 0
+    fi
+    echo "TC pin of BUILD_ID=$BUILD_ID:"
+    echo "$pin"
+    eval `echo "$pin" | awk '{ n = toupper($1); gsub("-", "_", n); print "export TC_PIN_" n "=\"" $2 "\"" }'`
+}
+
 function getMsgValue() {
     echo $1
 }
@@ -109,6 +130,11 @@ export DAILYQA_SSH_PWD_DEFAULT=`ini.sh conf/common.conf default_ssh_pwd`
 export DAILYQA_SSH_PORT_DEFAULT=`ini.sh conf/common.conf default_ssh_port`
 
 analyzeMessageInfo $1
+# the message keeps the first read, a failed one too, so the table is read once per message
+if ! grep -q "^TC_PIN_BRANCH:" $result; then
+    exportTcPin
+    [ -n "$TC_PIN_BRANCH" ] && env | grep '^TC_PIN_' | sed 's/=/:/' >> $result
+fi
 export -f getMsgValue
 export -f runAction
 export -f upload_to_dailysrv
