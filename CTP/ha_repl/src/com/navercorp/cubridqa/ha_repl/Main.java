@@ -103,6 +103,9 @@ public class Main {
 		System.out.println("BUILD ID: " + context.getBuildId());
 		System.out.println("BUILD BITS: " + context.getBuildBits());
 		System.out.println("Continue Mode: " + context.isContinueMode());
+		if (context.isHiddenReplicationKeyConfigured()) {
+			System.out.println("Hidden Replication Key: " + (context.isHiddenReplicationKey() ? "yes" : "no (needs 11.5 or later, so a primary key is added to the first column)"));
+		}
 		checkRequirement(context);
 
 		Properties props = context.getProperties();
@@ -121,7 +124,7 @@ public class Main {
 			com.navercorp.cubridqa.common.CommonUtils.cleanFilesByDirectory(context.getCurrentLogDir());
 			context.getFeedback().onTaskStartEvent();
 			context.getFeedback().onConvertEventStart();
-			Convert c = new Convert(testRoot);
+			Convert c = new Convert(testRoot, context.isHiddenReplicationKey());
 			c.convert();
 			context.getFeedback().onConvertEventStop();
 		}
