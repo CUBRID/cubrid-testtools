@@ -71,6 +71,10 @@ public class Test {
 	// the dirty check of the database is tried this many times; then the database is taken as dirty and rebuilt
 	static final int MAX_DIRTY_CHECK_TRY = 5;
 	static final int MAX_FLAG_TABLE_TRY = 5;
+	// the test case could not be run or checked to the end: NOK even when the dumps are the same or patched
+	boolean caseBroken = false;
+	// taken from the dispatcher and not finished yet: reported as NOK if the test thread stops before it ends
+	String pendingTestFile = null;
 	String currentTestFile;
 	Context context;
 
@@ -132,6 +136,7 @@ public class Test {
 					this.testCompleted = true;
 					break;
 				}
+				pendingTestFile = filename;
 
 				try {
 					haveLeapInCurrTestCase = CommonUtils.containToken(filename, "tz_leap_second_support");
@@ -152,6 +157,7 @@ public class Test {
 				rebuildFinalFlagTable();
 
 				executeTest(new File(filename));
+				pendingTestFile = null;
 				this.finishedLog.println(filename);
 			}
 		} catch (Throwable t) {
@@ -166,7 +172,8 @@ public class Test {
 	private void reportAbnormalStop(Throwable t) {
 		java.io.StringWriter sw = new java.io.StringWriter();
 		t.printStackTrace(new java.io.PrintWriter(sw));
-		String where = caseRunning ? "while running " + currentTestFile : "between test cases (last test case: " + currentTestFile + ")";
+		String where = caseRunning ? "while running " + currentTestFile
+				: pendingTestFile != null ? "before running " + pendingTestFile : "between test cases (last test case: " + currentTestFile + ")";
 		String info = "[ERROR] test thread of " + hostManager.getEnvId() + " stopped abnormally " + where + Constants.LINE_SEPARATOR + sw.toString();
 
 		System.err.println(info);
@@ -187,7 +194,21 @@ public class Test {
 			} catch (Throwable ignored) {
 			}
 			caseRunning = false;
+		} else if (pendingTestFile != null) {
+			// taken from the dispatcher but stopped before it ran (connection check, dirty check, rebuild, flag
+			// table): report it as NOK so that it is not lost without any result
+			String notRun = new File(pendingTestFile).getAbsolutePath();
+			try {
+				mlog.println("[NOK] " + notRun);
+			} catch (Throwable ignored) {
+			}
+			try {
+				context.getFeedback().onTestCaseStopEvent(notRun, false, 0, "[NOK] not run: the test thread stopped before it." + Constants.LINE_SEPARATOR + info,
+						hostManager.getEnvId(), false, false, Constants.SKIP_TYPE_NO);
+			} catch (Throwable ignored) {
+			}
 		}
+		pendingTestFile = null;
 	}
 
 	public boolean isTestCompleted() {
@@ -298,6 +319,7 @@ public class Test {
 		caseRunning = true;
 		startCaseTimeout();
 
+		caseBroken = false;
 		failCount = 0;
 		testCount = 0;
 		checkCount = 0;
@@ -420,6 +442,15 @@ public class Test {
 			}
 		} catch (Exception e) {
 			mlog.println(e.getMessage());
+			if (!caseTimedOut) {
+				// the rest of the test case is skipped (a node that stopped answering, a file that cannot be
+				// read, ...): without this it is OK when the dumps so far are the same
+				// (a timeout is reported after the loop instead)
+				String info = "[NOK]: [" + (tr == null ? 0 : tr.lineNum) + "] ERROR: " + e + ". The rest of the test case is skipped.";
+				addFail(info);
+				log(info);
+				caseBroken = true;
+			}
 		} finally {
 			if (tr != null) {
 				tr.close();
@@ -441,7 +472,7 @@ public class Test {
 		boolean backupYn = failResolveMode == Constants.HA_SYNC_FAILURE_RESOLVE_MODE_CONTINUE;
 
 		boolean testcasePassed = verifyResults(logFilename, backupYn);  //hasCore has been updated
-		if (caseTimedOut) {
+		if (caseTimedOut || caseBroken) {
 			testcasePassed = false;
 		}
 
@@ -639,8 +670,8 @@ public class Test {
 			error = null;
 			cat = null;
 			coreStack = null;
+			hitHost = ssh.getHost().trim();
 			try {
-				hitHost = ssh.getHost().trim();
 				checkScript = new GeneralScriptInput("find $CUBRID -name \"core.*\" | wc -l");
 				result = ssh.execute(checkScript);
 				mlog.println("Check core on " + hitHost + ":     \t\t\t" + result.trim());
@@ -671,7 +702,15 @@ public class Test {
 
 			} catch (Exception e) {
 				mlog.println("Fail to check important errors: " + e.getMessage() + " in " + ssh.toString());
-				continue;
+				String checkFail = "FAIL TO CHECK CORE/FATAL ERROR on host " + ssh.getUser() + "@" + hitHost + ": " + e;
+				if (error == null) {
+					// the node is not checked: NOK, not OK (it is not a core, so hasCore is not set)
+					this.addFail("[NOK] " + checkFail);
+					caseBroken = true;
+					continue;
+				}
+				// a core was found before the check failed: report it as found
+				error = error + Constants.LINE_SEPARATOR + checkFail;
 			}
 
 			if (backupYn) {
