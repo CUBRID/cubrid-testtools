@@ -64,6 +64,12 @@ public class Test {
 	volatile boolean caseTimedOut = false;
 	java.util.Timer caseTimer = new java.util.Timer(true);
 	java.util.TimerTask caseTimeoutTask = null;
+	// The timeout handler and the end of a test case take this lock, so that a handler never runs into the
+	// next test case: it does nothing once the case has ended, and the case waits for a handler that runs.
+	final Object caseTimeoutLock = new Object();
+	boolean caseTimeoutArmed = false;
+	// the dirty check of the database is tried this many times; then the database is taken as dirty and rebuilt
+	static final int MAX_DIRTY_CHECK_TRY = 5;
 	String currentTestFile;
 	Context context;
 
@@ -101,6 +107,15 @@ public class Test {
 		boolean haveLeapInCurrTestCase = false;
 		boolean haveLeapInLastDB = false;
 		String filename;
+
+		// A command on a node that runs longer than a test case may run is taken as hung, also between test
+		// cases (connection check, dirty check, rebuild), where the timeout of a test case does not run.
+		int timeoutSecs = context.getTestCaseTimeoutInSecs();
+		if (timeoutSecs > 0) {
+			for (SSHConnect ssh : hostManager.getAllNodeList()) {
+				ssh.setReadTimeoutSecs(timeoutSecs);
+			}
+		}
 
 		try {
 			while (true) {
@@ -150,7 +165,8 @@ public class Test {
 	private void reportAbnormalStop(Throwable t) {
 		java.io.StringWriter sw = new java.io.StringWriter();
 		t.printStackTrace(new java.io.PrintWriter(sw));
-		String info = "[ERROR] test thread of " + hostManager.getEnvId() + " stopped abnormally while running " + currentTestFile + Constants.LINE_SEPARATOR + sw.toString();
+		String where = caseRunning ? "while running " + currentTestFile : "between test cases (last test case: " + currentTestFile + ")";
+		String info = "[ERROR] test thread of " + hostManager.getEnvId() + " stopped abnormally " + where + Constants.LINE_SEPARATOR + sw.toString();
 
 		System.err.println(info);
 		try {
@@ -178,23 +194,41 @@ public class Test {
 	}
 
 	private void startCaseTimeout() {
-		caseTimedOut = false;
 		final int timeoutSecs = context.getTestCaseTimeoutInSecs();
+		synchronized (caseTimeoutLock) {
+			caseTimedOut = false;
+			caseTimeoutArmed = timeoutSecs > 0;
+		}
 		if (timeoutSecs <= 0) {
 			return;
 		}
 		caseTimeoutTask = new java.util.TimerTask() {
 			public void run() {
-				onCaseTimeout(timeoutSecs);
+				synchronized (caseTimeoutLock) {
+					// the test case ended while this task was about to run
+					if (!caseTimeoutArmed) {
+						return;
+					}
+					onCaseTimeout(timeoutSecs);
+				}
 			}
 		};
 		caseTimer.schedule(caseTimeoutTask, timeoutSecs * 1000L);
 	}
 
+	/*
+	 * Ends the timeout of the test case before its results are checked. A handler that already runs is waited
+	 * for, so it cannot stop processes or close connections while the results are checked or the next test
+	 * case rebuilds the database; a handler that has not started yet does nothing.
+	 */
 	private void stopCaseTimeout() {
+		synchronized (caseTimeoutLock) {
+			caseTimeoutArmed = false;
+		}
 		if (caseTimeoutTask != null) {
 			caseTimeoutTask.cancel();
 			caseTimeoutTask = null;
+			caseTimer.purge();
 		}
 	}
 
@@ -295,6 +329,7 @@ public class Test {
 		boolean isSQL, isCMD;
 		HoldCasCheck holdCasCheck;
 		int holdCasAffected;
+		boolean timeoutReported = false;
 		try {
 			tr = new TestReader(f, this.commonReader);
 			main: while (true) {
@@ -306,6 +341,7 @@ public class Test {
 					String info = "[NOK]: [" + tr.lineNum + "] TIMEOUT: the test case ran longer than " + context.getTestCaseTimeoutInSecs() + " seconds. The rest of it is skipped.";
 					addFail(info);
 					log(info);
+					timeoutReported = true;
 					break main;
 				}
 
@@ -383,16 +419,30 @@ public class Test {
 			}
 		} catch (Exception e) {
 			mlog.println(e.getMessage());
-		} finally {			
-			tr.close();
+		} finally {
+			if (tr != null) {
+				tr.close();
+			}
 			this.hostManager.clearJdbcConns();
 		}
-		
+
+		// From here the handler cannot run any more: the results below are checked with the nodes as they are.
+		stopCaseTimeout();
+		if (caseTimedOut && !timeoutReported) {
+			// it timed out in the last statement or in a check, where the loop above does not look at it
+			String info = "[NOK]: TIMEOUT: the test case ran longer than " + context.getTestCaseTimeoutInSecs() + " seconds.";
+			addFail(info);
+			log(info);
+		}
+
 		int failResolveMode = context.getHaSyncFailureResolveMode();
-		
+
 		boolean backupYn = failResolveMode == Constants.HA_SYNC_FAILURE_RESOLVE_MODE_CONTINUE;
 
 		boolean testcasePassed = verifyResults(logFilename, backupYn);  //hasCore has been updated
+		if (caseTimedOut) {
+			testcasePassed = false;
+		}
 
 		if (context.isFailureBackup() && hasCore == false && testcasePassed == false) {
 			String backupDir = collectMoreInfoWhenFail();
@@ -417,7 +467,6 @@ public class Test {
 
 		long endTime = System.currentTimeMillis();
 
-		stopCaseTimeout();
 		context.getFeedback().onTestCaseStopEvent(currentTestFile, testcasePassed, endTime - startTime, userInfo.toString(), hostManager.getEnvId(), caseTimedOut, hasCore,
 				Constants.SKIP_TYPE_NO);
 		caseRunning = false;
@@ -957,19 +1006,18 @@ public class Test {
 	}
 
 	private boolean isFinalDatabaseDirty() {
-		boolean result;
-		int loop = 1;
-		while (true) {
+		for (int loop = 1; loop <= MAX_DIRTY_CHECK_TRY; loop++) {
 			try {
 				mlog.println("Begin to check whether database is dirty ... try " + loop);
-				result = __isDatabaseDirty();
-				break;
+				return __isDatabaseDirty();
 			} catch (Exception e) {
 				mlog.println("got error when check whether database is dirty: " + e.getMessage());
 			}
-			loop ++;
 		}
-		return result;
+		// a node that keeps failing the check: rebuild the database (tried a few times too) instead of checking
+		// forever, so that the test thread goes on and the task can end
+		mlog.println("fail to check whether database is dirty " + MAX_DIRTY_CHECK_TRY + " times. Take it as dirty.");
+		return true;
 	}
 
 	private boolean __isDatabaseDirty() throws Exception {
