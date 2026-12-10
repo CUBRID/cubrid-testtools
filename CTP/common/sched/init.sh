@@ -88,7 +88,11 @@ function exportTcPin() {
     fi
     echo "TC pin of BUILD_ID=$BUILD_ID:"
     echo "$pin"
-    eval `echo "$pin" | awk '{ n = toupper($1); gsub("-", "_", n); print "export TC_PIN_" n "=\"" $2 "\"" }'`
+    while read -r name value; do
+        name=`echo "$name" | tr 'a-z-' 'A-Z_'`
+        # anyone who can push to CUBRID/cubrid can write the table, and the values go into the scripts the workers run
+        [[ $name =~ ^[A-Z_]+$ ]] && [[ $value =~ ^[A-Za-z0-9._:-]+$ ]] && export "TC_PIN_$name=$value"
+    done <<<"$pin"
 }
 
 function getMsgValue() {
