@@ -2207,7 +2207,8 @@ register_pending_serial (int tran_id, uint64_t classoid)
  * that uses it. If that INSERT is a trigger DML which is not applied (ignore_trigger_dml), the trigger fired
  * on the target DB increases the serial by itself, so applying the item too makes the serial increase twice.
  * In that case the item is removed from the transaction. Otherwise it is applied as before.
- * An item whose classoid is not given (old builds) never matches a DML, so it is always applied.
+ * An item whose classoid is not given (e.g. INSERT processed on the client side, such as INSERT into a class
+ * which has a trigger) never matches a DML, so it is always applied.
  */
 void
 resolve_pending_serial (int tran_id, uint64_t classoid, int dml_type)
