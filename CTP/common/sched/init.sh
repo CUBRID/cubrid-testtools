@@ -95,6 +95,13 @@ function exportTcPin() {
     done <<<"$pin"
 }
 
+# The CTP of a regression machine comes from grepo (upgrade.sh), and its zip records the commit it was cut from.
+function printCtpCheckout() {
+    local branch=${CTP_BRANCH_NAME:-master}
+    local sha=`unzip -p "${CTP_HOME}/.dailyqa/cubrid-testtools_${branch//\//_}_CTP.zip" QA_META.INF 2>/dev/null | sed -n 's/^sha1=//p'`
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] && echo "[checkout] cubrid-testtools @ grepo $branch -> $sha"
+}
+
 function getMsgValue() {
     echo $1
 }
@@ -136,6 +143,7 @@ export DAILYQA_SSH_PORT_DEFAULT=`ini.sh conf/common.conf default_ssh_port`
 analyzeMessageInfo $1
 # the message keeps the first read, a failed one too, so the table is read once per message
 if ! grep -q "^TC_PIN_BRANCH:" $result; then
+    printCtpCheckout
     exportTcPin
     [ -n "$TC_PIN_BRANCH" ] && env | grep '^TC_PIN_' | sed 's/=/:/' >> $result
 fi
