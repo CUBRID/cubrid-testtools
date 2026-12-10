@@ -70,6 +70,7 @@ public class Test {
 	boolean caseTimeoutArmed = false;
 	// the dirty check of the database is tried this many times; then the database is taken as dirty and rebuilt
 	static final int MAX_DIRTY_CHECK_TRY = 5;
+	static final int MAX_FLAG_TABLE_TRY = 5;
 	String currentTestFile;
 	Context context;
 
@@ -1063,15 +1064,20 @@ public class Test {
 		return false;
 	}
 
-	private void rebuildFinalFlagTable() {
-		while (true) {
+	private void rebuildFinalFlagTable() throws Exception {
+		Exception last = null;
+		for (int loop = 1; loop <= MAX_FLAG_TABLE_TRY; loop++) {
 			try {
 				__rebuildFlagTable();
-				break;
+				return;
 			} catch (Exception e) {
-				mlog.println("error to rebuild flag table: " + e.getMessage());
+				last = e;
+				mlog.println("error to rebuild flag table (try " + loop + "): " + e.getMessage());
 			}
 		}
+		// the master keeps failing: stop the test thread (reportAbnormalStop) instead of trying forever, so that
+		// the task can end
+		throw new Exception("fail to rebuild flag table " + MAX_FLAG_TABLE_TRY + " times", last);
 	}
 
 	private void __rebuildFlagTable() throws Exception {
