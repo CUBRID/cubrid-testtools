@@ -34,7 +34,6 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import com.navercorp.cubridqa.common.CommonUtils;
 import com.navercorp.cubridqa.common.Log;
@@ -77,10 +76,7 @@ public class TestFactory {
 			checkRequirement(context);
 
 			System.out.println("============= UPDATE TEST CASES ==================");
-			if (!concurrentUpdateScenarios(stableEnvList)) {
-				System.out.println("QUIT");
-				System.exit(-1);
-			}
+			concurrentUpdateScenarios(stableEnvList);
 			System.out.println("DONE");
 
 		} else {
@@ -89,10 +85,7 @@ public class TestFactory {
 			checkRequirement(context);
 			feedback.onTaskStartEvent(context.getCubridPackageUrl());
 			System.out.println("============= UPDATE TEST CASES ==================");
-			if (!concurrentUpdateScenarios(stableEnvList)) {
-				System.out.println("QUIT");
-				System.exit(-1);
-			}
+			concurrentUpdateScenarios(stableEnvList);
 			System.out.println("DONE");
 
 			System.out.println("============= FETCH TEST CASES ==================");
@@ -321,7 +314,7 @@ public class TestFactory {
 		}
 	}
 
-	private boolean concurrentUpdateScenarios(final ArrayList<String> envList) throws Exception {
+	private void concurrentUpdateScenarios(final ArrayList<String> envList) throws InterruptedException {
 		ExecutorService pool = Executors.newCachedThreadPool();
 		ArrayList<Callable<Boolean>> callers = new ArrayList<Callable<Boolean>>();
 
@@ -333,23 +326,19 @@ public class TestFactory {
 				public Boolean call() throws Exception {
 					try {
 						testcasegit = new TestCaseGithub(context, envId);
-						return testcasegit.update();
+						testcasegit.update();
 					} catch (Exception e) {
-						e.printStackTrace();
 						return false;
 					} finally {
 						if (testcasegit != null)
 							testcasegit.close();
 					}
+					return true;
 				}
 			});
 		}
-		boolean updated = true;
-		for (Future<Boolean> result : pool.invokeAll(callers)) {
-			updated &= result.get();
-		}
+		pool.invokeAll(callers);
 		pool.shutdown();
-		return updated;
 	}
 
 	private boolean isAllTestsFinished() {

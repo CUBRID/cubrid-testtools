@@ -29,12 +29,10 @@ package com.navercorp.cubridqa.shell.main;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import com.navercorp.cubridqa.common.ConfigParameterConstants;
 import com.navercorp.cubridqa.shell.common.CommonUtils;
@@ -85,10 +83,7 @@ public class TestFactory {
 			feedback.onTaskContinueEvent();
 
 			System.out.println("============= UPDATE TEST CASES ==================");
-			if (!concurrentSVNUpdate(stableEnvList).isEmpty()) {
-				System.out.println("QUIT");
-				System.exit(-1);
-			}
+			concurrentSVNUpdate(stableEnvList);
 			System.out.println("DONE");
 
 		} else {
@@ -96,10 +91,7 @@ public class TestFactory {
 
 			feedback.onTaskStartEvent(context.getCubridPackageUrl());
 			System.out.println("============= UPDATE TEST CASES ==================");
-			if (!concurrentSVNUpdate(stableEnvList).isEmpty()) {
-				System.out.println("QUIT");
-				System.exit(-1);
-			}
+			concurrentSVNUpdate(stableEnvList);
 			System.out.println("DONE");
 
 			System.out.println("============= FETCH TEST CASES ==================");
@@ -142,10 +134,7 @@ public class TestFactory {
 	private void joinTest(ArrayList<String> envList) throws Exception {
 
 		ArrayList<String> stableEnvList = (ArrayList<String>) envList.clone();
-		for (String envId : concurrentSVNUpdate(stableEnvList)) {
-			stableEnvList.remove(envId);
-			System.out.println("[ENV ADD] " + envId + " REMOVE");
-		}
+		concurrentSVNUpdate(stableEnvList);
 
 		System.out.println("============= DEPLOY ==================");
 		concurrentDeploy(stableEnvList, true); // later join
@@ -294,7 +283,7 @@ public class TestFactory {
 		deployPool.shutdown();
 	}
 
-	private List<String> concurrentSVNUpdate(final ArrayList<String> envList) throws Exception {
+	private void concurrentSVNUpdate(final ArrayList<String> envList) throws InterruptedException {
 		ExecutorService pool = Executors.newCachedThreadPool();
 		ArrayList<Callable<Boolean>> callers = new ArrayList<Callable<Boolean>>();
 
@@ -307,7 +296,7 @@ public class TestFactory {
 					try {
 						if (context.isScenarioInGit()) {
 							git = new TestCaseGithub(context, envId);
-							return git.update();
+							git.update();
 
 						} else {
 							svn = new TestCaseSVN(context, envId);
@@ -326,15 +315,8 @@ public class TestFactory {
 				}
 			});
 		}
-		List<Future<Boolean>> results = pool.invokeAll(callers);
+		pool.invokeAll(callers);
 		pool.shutdown();
-		List<String> failedEnvList = new ArrayList<String>();
-		for (int i = 0; i < results.size(); i++) {
-			if (!results.get(i).get()) {
-				failedEnvList.add(envList.get(i));
-			}
-		}
-		return failedEnvList;
 	}
 
 	private boolean isAllTestsFinished() {
