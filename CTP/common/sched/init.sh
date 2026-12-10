@@ -91,7 +91,8 @@ function exportTcPin() {
     while read -r name value; do
         name=`echo "$name" | tr 'a-z-' 'A-Z_'`
         # anyone who can push to CUBRID/cubrid can write the table, and the values go into the scripts the workers run
-        [[ $name =~ ^[A-Z_]+$ ]] && [[ $value =~ ^[A-Za-z0-9._:-]+$ ]] && export "TC_PIN_$name=$value"
+        # BRANCH and ERROR are the consumer's own TC_PIN_ variables, not columns
+        [[ $name =~ ^[A-Z_]+$ ]] && [[ $name != BRANCH ]] && [[ $name != ERROR ]] && [[ $value =~ ^[A-Za-z0-9._:-]+$ ]] && export "TC_PIN_$name=$value"
     done <<<"$pin"
 }
 

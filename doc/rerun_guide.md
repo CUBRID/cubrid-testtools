@@ -40,13 +40,13 @@ start_consumer.sh (every consumer of the original queue)
   never on a command line.
 * Testcases: `run_git_update` takes them the way the original run did (CUBRIDQA-1740): a develop or
   `feature/**` build takes the commits of its row in the TC pin table, which `init.sh` reads once per message
-  (`TC_PIN_*`, also passed to the shell / isolation test nodes); other builds take the branch head. While the
-  build's row is the top `follow` row it still moves, so a rerun then takes the TC fixes merged since the
-  original run. A build the table holds no row for (one from before the table) ends with an error after
-  10 minutes. The case log names the source (`Testcases from`), and a missing case reads
+  (`TC_PIN_*`, also passed to the shell / isolation test nodes); other builds take the branch head. A row still
+  moves while it is the top `follow` row, so when the original run read it then, a rerun can take TC fixes
+  merged after the original run. A build the table holds no row for (one from before the table) ends with an
+  error after 10 minutes. The case log names the source (`Testcases from`), and a missing case reads
   `case not found at develop at the build's TC pin (<commit>)`.
 * A pull request rerun (`MKEY_RERUN_TC_REF=refs/pull/<n>/head`, `MKEY_RERUN_TC_SHA`) updates the checkout
-  as above, then fetches the pull request's head from the testcase repository through a temporary remote made
+  as above (the build pin does not apply), then fetches the pull request's head from the testcase repository through a temporary remote made
   the way `run_git_update` makes `auto_update_url` (the checkout's origin with `conf/common.conf`'s
   `git_user` / `git_pwd`, so a fork's branch needs no other access; removed right after, the URL never
   printed) and checks out `MKEY_RERUN_TC_SHA` on the local branch `rerun_tc_pr`; the next `run_git_update`

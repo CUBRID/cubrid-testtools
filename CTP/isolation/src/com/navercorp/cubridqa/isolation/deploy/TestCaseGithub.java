@@ -92,7 +92,7 @@ public class TestCaseGithub {
 					scripts.addCommand("export " + pin.getKey() + "=" + pin.getValue());
 				}
 			}
-			scripts.addCommand("run_git_update -f " + context.getTestCaseRoot() + " -b " + context.getTestCaseBranch());
+			scripts.addCommand("run_git_update -f " + context.getTestCaseRoot() + " -b " + context.getTestCaseBranch() + " 2>&1");
 		}
 		scripts.addCommand("cd ${CTP_HOME}/isolation/ctltool");
 		scripts.addCommand("chmod u+x *.sh");

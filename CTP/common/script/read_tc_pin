@@ -76,7 +76,7 @@ while :; do
     done
     # The engine commit names one row, so every file of the branch is read and no VERSION is needed.
     rows=$(git ls-tree --name-only FETCH_HEAD "$branch/" | grep '\.tsv$' |
-        while read -r f; do git show "FETCH_HEAD:$f"; done |
+        while read -r f; do git show "FETCH_HEAD:$f"; echo; done |
         awk -F '\t' -v e="$engine" '
             $1 == "engine" { split($0, name, "\t"); next }
             index($1, e) == 1 { n++; for (i = 1; i <= NF; i++) out = out name[i] " " $i "\n" }

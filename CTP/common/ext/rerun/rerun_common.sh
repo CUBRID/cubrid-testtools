@@ -100,8 +100,10 @@ function rerun_init() {
     # A fix rerun runs the cases from QAHome's pinned commit with the fix's files committed over it.
     RERUN_FIX=$MKEY_RERUN_FIX
     if [ "$RERUN_FIX" == "Y" ]; then
+        unset TC_PIN_BRANCH
         RERUN_CHECKOUT_BRANCH=$RERUN_FIX_BRANCH
     elif [ -n "$RERUN_TC_REF" ]; then
+        unset TC_PIN_BRANCH
         RERUN_CHECKOUT_BRANCH=$RERUN_PR_BRANCH
     else
         RERUN_CHECKOUT_BRANCH=$RERUN_LOCAL_BRANCH
