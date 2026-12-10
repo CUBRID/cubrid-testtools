@@ -30,15 +30,17 @@ function usage()
 Usage: prepare_tc -r <repo> -d <dir> -b <branch> [-e <engine commit> | -s <commit>]
 
 Checks out one test case repository of github.com/CUBRID and prints
-    [checkout] <repo> @ <branch or commit> -> <40-hex HEAD>
+    [checkout] <repo> @ <branch, commit, or pin <engine commit> follow|final> -> <40-hex HEAD>
 
   -r  repository name, e.g. cubrid-testcases
   -d  directory to check out into. An existing clone fetches from its own origin.
-  -b  branch; its tip is taken unless -s is given. The checkout is a local branch of this name.
-  -e  the engine commit (7 to 40 hex) under test; -b is its branch. For now the tip of -b is taken.
+  -b  branch; its tip is taken unless -e or -s picks a commit. The checkout is a local branch of this name.
+  -e  the engine commit (7 to 40 hex) under test; -b is its branch. On develop and feature/** the
+      commit is the -r column of its row in the TC pin table (branch tc-pin of CUBRID/cubrid, every
+      <branch>/*.tsv). A missing row is read again every 30s for 10 minutes. Other branches take the tip.
   -s  take this commit (40 hex) instead of the tip of -b
 
-Exit status: 0 checked out, 1 failed, 75 the TC pin table has no row for the engine commit (reserved, not returned yet)
+Exit status: 0 checked out, 1 failed, 75 the TC pin table has no row for the engine commit after 10 minutes
 USAGE
 }
 
@@ -46,6 +48,49 @@ function fail()
 {
     echo "ERROR: $*" >&2
     exit 1
+}
+
+function fetch()
+{
+    local what=$1 i=1
+    shift
+    until git fetch -q --no-tags "$@"; do
+        [ $i -lt 5 ] || fail "fetch of $what failed 5 times"
+        echo "[warn] fetch of $what attempt $i/5 failed; retrying in $((i * 10))s" >&2
+        sleep $((i * 10))
+        i=$((i + 1))
+    done
+}
+
+# The engine commit names one row, so every file of the branch is read and no VERSION is needed.
+function read_pin()
+{
+    local rows
+    pin_git=$(mktemp -d) || fail "cannot make a directory for the TC pin table"
+    trap 'rm -rf "$pin_git"' EXIT
+    local -x GIT_DIR=$pin_git
+    git init -q --bare || fail "cannot set up $pin_git"
+    SECONDS=0
+    while :; do
+        fetch "the TC pin table" --depth 1 https://github.com/CUBRID/cubrid.git refs/heads/tc-pin
+        rows=$(git ls-tree --name-only FETCH_HEAD "$branch/" | grep '\.tsv$' |
+            while read -r f; do git show "FETCH_HEAD:$f"; done |
+            awk -F '\t' -v e="$engine" -v r="$repo" '
+                $1 == "engine" { c = 0; s = 0; for (i = 1; i <= NF; i++) { if ($i == r) c = i; if ($i == "state") s = i } next }
+                index($1, e) == 1 { print $1, (c ? $c : "-"), (s ? $s : "-") }')
+        [ -z "$rows" ] || break
+        if [ $SECONDS -ge 600 ]; then
+            echo "TC pin not found: $engine"
+            exit 75
+        fi
+        echo "[wait] the TC pin table of $branch has no row for $engine; reading it again in 30s" >&2
+        sleep 30
+    done
+    [ "$(grep -c . <<<"$rows")" -eq 1 ] || fail "$engine names more than one row of the TC pin table of $branch"
+    set -- $rows
+    [[ $2 =~ ^[0-9a-f]{40}$ ]] || fail "the TC pin table row of $1 has no $repo commit"
+    sha=$2
+    chosen="pin $1 $3"
 }
 
 repo=
@@ -69,13 +114,17 @@ done
 if [ -n "$sha" ]; then
     [ -z "$engine" ] || fail "-s takes no -e"
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || fail "-s needs a 40-hex commit: $sha"
-    ref=$sha
     chosen=$sha
 else
     [ -z "$engine" ] || [[ $engine =~ ^[0-9a-f]{7,40}$ ]] || fail "-e needs a 7 to 40 hex commit: $engine"
-    ref=refs/heads/$branch
     chosen=$branch
+    case $branch in
+    develop | feature/*)
+        [ -z "$engine" ] || read_pin
+        ;;
+    esac
 fi
+ref=${sha:-refs/heads/$branch}
 
 if [ ! -e "$dir/.git" ]; then
     # checkout -f and clean -df below would wipe whatever lies in a directory that is not a clone.
@@ -96,13 +145,7 @@ name=${name##*[/:]}
 depth="--depth 1"
 git rev-parse -q --verify HEAD >/dev/null && [ ! -f "$(git rev-parse --git-dir)/shallow" ] && depth=
 
-i=1
-until git fetch -q --no-tags $depth origin "$ref"; do
-    [ $i -lt 5 ] || fail "fetch of $repo ($chosen) failed 5 times"
-    echo "[warn] fetch of $repo ($chosen) attempt $i/5 failed; retrying in $((i * 10))s" >&2
-    sleep $((i * 10))
-    i=$((i + 1))
-done
+fetch "$repo ($chosen)" $depth origin "$ref"
 
 want=$(git rev-parse --verify -q "FETCH_HEAD^{commit}") || fail "$repo has no commit for $chosen after fetch"
 # A branch, not a detached HEAD: convert_to_git_url.sh puts its name in the link to a failed shell case.
