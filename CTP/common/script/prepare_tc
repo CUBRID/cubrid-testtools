@@ -27,7 +27,7 @@
 function usage()
 {
     cat <<USAGE
-Usage: prepare_tc -r <repo> -d <dir> -b <branch> [-e <engine commit> | -s <commit>]
+Usage: prepare_tc -r <repo> -d <dir> -b <branch> [-e <engine commit> | -s <commit> [-p "<engine commit> <state>"]]
 
 Checks out one test case repository of github.com/CUBRID and prints
     [checkout] <repo> @ <branch, commit, or pin <engine commit> follow|final> -> <40-hex HEAD>
@@ -39,6 +39,8 @@ Checks out one test case repository of github.com/CUBRID and prints
       commit is the -r column of its row in the TC pin table (branch tc-pin of CUBRID/cubrid, every
       <branch>/*.tsv). A missing row is read again every 30s for 10 minutes. Other branches take the tip.
   -s  take this commit (40 hex) instead of the tip of -b
+  -p  with -s: the TC pin row that gave -s, as its engine commit (40 hex) and its state (follow or final).
+      The [checkout] line names the pin as with -e.
 
 Exit status: 0 checked out, 1 failed, 75 the TC pin table has no row for the engine commit after 10 minutes
 USAGE
@@ -55,13 +57,15 @@ dir=
 branch=
 engine=
 sha=
-while getopts "r:d:b:e:s:" opt; do
+pin_row=
+while getopts "r:d:b:e:s:p:" opt; do
     case $opt in
     r) repo=$OPTARG ;;
     d) dir=$OPTARG ;;
     b) branch=$OPTARG ;;
     e) engine=$OPTARG ;;
     s) sha=$OPTARG ;;
+    p) pin_row=$OPTARG ;;
     *) usage >&2; exit 1 ;;
     esac
 done
@@ -72,7 +76,12 @@ if [ -n "$sha" ]; then
     [ -z "$engine" ] || fail "-s takes no -e"
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || fail "-s needs a 40-hex commit: $sha"
     chosen=$sha
+    if [ -n "$pin_row" ]; then
+        [[ $pin_row =~ ^[0-9a-f]{40}\ (follow|final)$ ]] || fail "-p needs \"<40-hex engine commit> follow|final\": $pin_row"
+        chosen="pin $pin_row"
+    fi
 else
+    [ -z "$pin_row" ] || fail "-p needs -s"
     [ -z "$engine" ] || [[ $engine =~ ^[0-9a-f]{7,40}$ ]] || fail "-e needs a 7 to 40 hex commit: $engine"
     chosen=$branch
     case $branch in

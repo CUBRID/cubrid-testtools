@@ -100,7 +100,7 @@ if [ -n "$TC_PIN_BRANCH" ] && [ "$branch_name" == "$TC_PIN_BRANCH" ]; then
     # the origin of a test case clone holds no account, and the account must not be written into it
     auth=()
     [ -n "$gitUser" ] && auth=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.https://${gitUser}:${gitPwd}@github.com/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/)
-    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -b $branch_name -s ${!pin_var}
+    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -b $branch_name -s ${!pin_var} -p "$TC_PIN_ENGINE $TC_PIN_STATE"
     rc=$?
     cd $curDir
     exit $rc
