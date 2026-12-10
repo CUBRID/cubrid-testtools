@@ -1,0 +1,93 @@
+#!/bin/bash
+# 
+# Copyright (c) 2016, Search Solution Corporation. All rights reserved.
+# 
+# Redistribution and use in source and binary forms, with or without 
+# modification, are permitted provided that the following conditions are met:
+# 
+#   * Redistributions of source code must retain the above copyright notice, 
+#     this list of conditions and the following disclaimer.
+# 
+#   * Redistributions in binary form must reproduce the above copyright 
+#     notice, this list of conditions and the following disclaimer in 
+#     the documentation and/or other materials provided with the distribution.
+# 
+#   * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products 
+#     derived from this software without specific prior written permission.
+# 
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, 
+# INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE 
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, 
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR 
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+# WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE 
+# USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+#
+
+
+function usage()
+{
+    cat <<USAGE
+Usage: read_tc_pin -b <branch> -e <engine commit>
+
+Reads the row of the engine commit (7 to 40 hex) in the TC pin table (branch tc-pin of
+CUBRID/cubrid, every <branch>/*.tsv) and prints each column as "<name> <value>", e.g.
+    engine 4781495f01...
+    cubrid-testcases 8f546f7f52...
+    state final
+A missing row is read again every 30s for 10 minutes.
+
+Exit status: 0 read, 1 failed, 75 the TC pin table has no row for the engine commit after 10 minutes
+USAGE
+}
+
+function fail()
+{
+    echo "ERROR: $*" >&2
+    exit 1
+}
+
+branch=
+engine=
+while getopts "b:e:" opt; do
+    case $opt in
+    b) branch=$OPTARG ;;
+    e) engine=$OPTARG ;;
+    *) usage >&2; exit 1 ;;
+    esac
+done
+
+[ -n "$branch" ] && [ -n "$engine" ] || { usage >&2; exit 1; }
+[[ $engine =~ ^[0-9a-f]{7,40}$ ]] || fail "-e needs a 7 to 40 hex commit: $engine"
+
+GIT_DIR=$(mktemp -d) || fail "cannot make a directory for the TC pin table"
+export GIT_DIR
+trap 'rm -rf "$GIT_DIR"' EXIT
+git init -q --bare || fail "cannot set up $GIT_DIR"
+
+SECONDS=0
+while :; do
+    i=1
+    until git fetch -q --no-tags --depth 1 https://github.com/CUBRID/cubrid.git refs/heads/tc-pin; do
+        [ $i -lt 5 ] || fail "fetch of the TC pin table failed 5 times"
+        echo "[warn] fetch of the TC pin table attempt $i/5 failed; retrying in $((i * 10))s" >&2
+        sleep $((i * 10))
+        i=$((i + 1))
+    done
+    # The engine commit names one row, so every file of the branch is read and no VERSION is needed.
+    rows=$(git ls-tree --name-only FETCH_HEAD "$branch/" | grep '\.tsv$' |
+        while read -r f; do git show "FETCH_HEAD:$f"; done |
+        awk -F '\t' -v e="$engine" '
+            $1 == "engine" { split($0, name, "\t"); next }
+            index($1, e) == 1 { n++; for (i = 1; i <= NF; i++) out = out name[i] " " $i "\n" }
+            END { if (n > 1) print "more than one"; else printf "%s", out }')
+    [ -z "$rows" ] || break
+    if [ $SECONDS -ge 600 ]; then
+        echo "TC pin not found: $engine" >&2
+        exit 75
+    fi
+    echo "[wait] the TC pin table of $branch has no row for $engine; reading it again in 30s" >&2
+    sleep 30
+done
+[ "$rows" != "more than one" ] || fail "$engine names more than one row of the TC pin table of $branch"
+echo "$rows"

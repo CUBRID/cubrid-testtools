@@ -50,49 +50,6 @@ function fail()
     exit 1
 }
 
-function fetch()
-{
-    local what=$1 i=1
-    shift
-    until git fetch -q --no-tags "$@"; do
-        [ $i -lt 5 ] || fail "fetch of $what failed 5 times"
-        echo "[warn] fetch of $what attempt $i/5 failed; retrying in $((i * 10))s" >&2
-        sleep $((i * 10))
-        i=$((i + 1))
-    done
-}
-
-# The engine commit names one row, so every file of the branch is read and no VERSION is needed.
-function read_pin()
-{
-    local rows
-    pin_git=$(mktemp -d) || fail "cannot make a directory for the TC pin table"
-    trap 'rm -rf "$pin_git"' EXIT
-    local -x GIT_DIR=$pin_git
-    git init -q --bare || fail "cannot set up $pin_git"
-    SECONDS=0
-    while :; do
-        fetch "the TC pin table" --depth 1 https://github.com/CUBRID/cubrid.git refs/heads/tc-pin
-        rows=$(git ls-tree --name-only FETCH_HEAD "$branch/" | grep '\.tsv$' |
-            while read -r f; do git show "FETCH_HEAD:$f"; done |
-            awk -F '\t' -v e="$engine" -v r="$repo" '
-                $1 == "engine" { c = 0; s = 0; for (i = 1; i <= NF; i++) { if ($i == r) c = i; if ($i == "state") s = i } next }
-                index($1, e) == 1 { print $1, (c ? $c : "-"), (s ? $s : "-") }')
-        [ -z "$rows" ] || break
-        if [ $SECONDS -ge 600 ]; then
-            echo "TC pin not found: $engine"
-            exit 75
-        fi
-        echo "[wait] the TC pin table of $branch has no row for $engine; reading it again in 30s" >&2
-        sleep 30
-    done
-    [ "$(grep -c . <<<"$rows")" -eq 1 ] || fail "$engine names more than one row of the TC pin table of $branch"
-    set -- $rows
-    [[ $2 =~ ^[0-9a-f]{40}$ ]] || fail "the TC pin table row of $1 has no $repo commit"
-    sha=$2
-    chosen="pin $1 $3"
-}
-
 repo=
 dir=
 branch=
@@ -120,7 +77,12 @@ else
     chosen=$branch
     case $branch in
     develop | feature/*)
-        [ -z "$engine" ] || read_pin
+        if [ -n "$engine" ]; then
+            pin=$("$(dirname "$0")"/read_tc_pin -b "$branch" -e "$engine") || exit
+            sha=$(awk -v r="$repo" '$1 == r { print $2 }' <<<"$pin")
+            [[ $sha =~ ^[0-9a-f]{40}$ ]] || fail "the TC pin table row of $engine has no $repo commit"
+            chosen=$(awk '$1 == "engine" { e = $2 } $1 == "state" { s = $2 } END { print "pin", e, s }' <<<"$pin")
+        fi
         ;;
     esac
 fi
@@ -145,7 +107,13 @@ name=${name##*[/:]}
 depth="--depth 1"
 git rev-parse -q --verify HEAD >/dev/null && [ ! -f "$(git rev-parse --git-dir)/shallow" ] && depth=
 
-fetch "$repo ($chosen)" $depth origin "$ref"
+i=1
+until git fetch -q --no-tags $depth origin "$ref"; do
+    [ $i -lt 5 ] || fail "fetch of $repo ($chosen) failed 5 times"
+    echo "[warn] fetch of $repo ($chosen) attempt $i/5 failed; retrying in $((i * 10))s" >&2
+    sleep $((i * 10))
+    i=$((i + 1))
+done
 
 want=$(git rev-parse --verify -q "FETCH_HEAD^{commit}") || fail "$repo has no commit for $chosen after fetch"
 # A branch, not a detached HEAD: convert_to_git_url.sh puts its name in the link to a failed shell case.
