@@ -59,6 +59,9 @@ public class Constants {
 	// a value made for each row; LIKE copies it, and it leaves the primary key and AUTO_INCREMENT to the test
 	public static final String HIDDEN_REPLICATION_KEY_DEF = HIDDEN_REPLICATION_KEY_NAME + " BIT(128) DEFAULT UUID() NOT NULL UNIQUE INVISIBLE";
 	// CREATE TABLE ... AS SELECT is replicated as a statement and the slave runs the SELECT again, so UUID() would
-	// give the slave other values; AUTO_INCREMENT numbers the rows in the order of the SELECT on both nodes
+	// give the slave other values; AUTO_INCREMENT numbers the rows in the order of the SELECT on both nodes. A SELECT
+	// without ORDER BY can return the rows in another order on the slave, and then a row has another key there;
+	// a later UPDATE or DELETE of the table then leaves the nodes different, which the check of the test reports
+	// as a failure, so it is not passed over.
 	public static final String HIDDEN_REPLICATION_KEY_DEF_FOR_CTAS = HIDDEN_REPLICATION_KEY_NAME + " BIGINT AUTO_INCREMENT NOT NULL UNIQUE INVISIBLE";
 }

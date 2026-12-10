@@ -74,6 +74,10 @@ public class SQLFileReader {
 			"\\b(?:UNDER|SUBCLASS\\s+OF)\\s+(.+?)(?=\\s*\\(|\\s+(?:CLASS\\s+ATTRIBUTE|METHOD|FILE|INHERIT|COLLATE|CHARSET|CHARACTER|REUSE_OID|DONT_REUSE_OID|COMMENT|AUTO_INCREMENT)\\b|\\s*;|\\s*$)",
 			Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 	private static final Pattern INHERIT = Pattern.compile("\\bINHERIT\\s+", Pattern.CASE_INSENSITIVE);
+	// the source of CREATE TABLE <name> LIKE <source> or CREATE TABLE <name> (LIKE <source>), after the name
+	private static final Pattern LIKE_SOURCE = Pattern.compile(
+			"^\\s*\\(?\\s*LIKE\\s+((?:(?:\\[[^\\]]*\\]|\"[^\"]*\"|`[^`]*`|[\\w#$]+)\\s*\\.\\s*)?(?:\\[[^\\]]*\\]|\"[^\"]*\"|`[^`]*`|[\\w#$]+))",
+			Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
 
 	public SQLFileReader(File file) throws Exception {
 		this(file, false);
@@ -403,7 +407,10 @@ public class SQLFileReader {
 			sb.append(lines.get(i));
 		}
 		String stmt = sb.toString();
-		String upper = stmt.toUpperCase().replaceAll("\\s+", " ");
+		// The clauses are looked for without the string literals and comments of the statement, so that a
+		// DEFAULT ' under ' is not taken for a superclass list. The masked text keeps every offset of the statement.
+		String masked = maskLiteralsAndComments(stmt);
+		String upper = masked.toUpperCase().replaceAll("\\s+", " ");
 		// In CREATE TABLE ... AS SELECT only the part before the query defines the table: a window function in the
 		// query has its own PARTITION BY.
 		Matcher q = CTAS_QUERY.matcher(upper);
@@ -419,14 +426,15 @@ public class SQLFileReader {
 
 		String edited = null;
 		boolean hasHiddenKey = false;
-		Matcher m = CREATE_TABLE_NAME.matcher(stmt);
+		Matcher m = CREATE_TABLE_NAME.matcher(masked);
 		boolean named = m.find();
+		Matcher like = named ? LIKE_SOURCE.matcher(masked.substring(m.end())) : null;
 		boolean subclass = head.contains(" UNDER ") || head.contains("SUBCLASS OF");
 		if (named && subclass) {
 			// A subclass inherits the hidden key of its superclasses. When two of them have it, the names conflict,
 			// so the subclass takes the one of the first.
 			List<String> keyed = new ArrayList<String>();
-			Matcher s = SUPERCLASSES.matcher(stmt);
+			Matcher s = SUPERCLASSES.matcher(masked);
 			if (s.find()) {
 				for (String parent : s.group(1).split(",")) {
 					String name = tableName(parent);
@@ -438,17 +446,21 @@ public class SQLFileReader {
 			hasHiddenKey = !keyed.isEmpty();
 			if (keyed.size() > 1) {
 				String resolution = Constants.HIDDEN_REPLICATION_KEY_NAME + " OF " + keyed.get(0);
-				Matcher i = INHERIT.matcher(stmt);
+				Matcher i = INHERIT.matcher(masked);
 				if (i.find()) {
 					edited = stmt.substring(0, i.end()) + resolution + ", " + stmt.substring(i.end());
 				} else {
-					int end = stmt.lastIndexOf(';');
+					int end = masked.lastIndexOf(';');
 					if (end < 0) {
 						end = stmt.length();
 					}
 					edited = stmt.substring(0, end) + " INHERIT " + resolution + stmt.substring(end);
 				}
 			}
+		} else if (named && like.find()) {
+			// A copy by LIKE takes the columns of its source, with the hidden key when the source has it, and
+			// cannot have a column of its own.
+			hasHiddenKey = tablesWithHiddenKey.contains(tableName(like.group(1)));
 		} else if (named && !head.contains("PRIMARY KEY") && !upper.contains("REPLICATION OFF")) {
 			String rest = stmt.substring(m.end());
 			String restUpper = rest.trim().toUpperCase();
@@ -478,6 +490,62 @@ public class SQLFileReader {
 				convertLine(l, false);
 			}
 		}
+	}
+
+	/**
+	 * The statement with the text of its string literals ('...', with '' inside) and of its comments (-- and // to
+	 * the end of the line, and the C style ones) turned into spaces, so that every offset stays the same. A quoted
+	 * identifier ("...", `...`, [...]) is kept.
+	 */
+	static String maskLiteralsAndComments(String stmt) {
+		char[] c = stmt.toCharArray();
+		int i = 0;
+		while (i < c.length) {
+			char ch = c[i];
+			char next = i + 1 < c.length ? c[i + 1] : 0;
+			if (ch == '\'') {
+				i++;
+				while (i < c.length) {
+					if (c[i] == '\'') {
+						if (i + 1 < c.length && c[i + 1] == '\'') {
+							c[i++] = ' ';
+							c[i++] = ' ';
+							continue;
+						}
+						break;
+					}
+					if (c[i] != '\n') {
+						c[i] = ' ';
+					}
+					i++;
+				}
+				i++;
+			} else if ((ch == '-' && next == '-') || (ch == '/' && next == '/')) {
+				while (i < c.length && c[i] != '\n') {
+					c[i++] = ' ';
+				}
+			} else if (ch == '/' && next == '*') {
+				while (i < c.length && !(c[i] == '*' && i + 1 < c.length && c[i + 1] == '/')) {
+					if (c[i] != '\n') {
+						c[i] = ' ';
+					}
+					i++;
+				}
+				for (int k = 0; k < 2 && i < c.length; k++) {
+					c[i++] = ' ';
+				}
+			} else if (ch == '"' || ch == '`' || ch == '[') {
+				char close = ch == '[' ? ']' : ch;
+				i++;
+				while (i < c.length && c[i] != close) {
+					i++;
+				}
+				i++;
+			} else {
+				i++;
+			}
+		}
+		return new String(c);
 	}
 
 	/** The table name of "[CREATE TABLE ...] [owner.]name", unquoted and in lower case. */
