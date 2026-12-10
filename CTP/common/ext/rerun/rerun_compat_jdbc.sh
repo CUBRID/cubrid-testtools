@@ -163,7 +163,6 @@ function rerun_compat_jdbc() {
         return 0
     fi
     if [ "$kind" == "S64" ]; then
-        unset BUILD_COMMIT_TIME
         RERUN_BRANCH=$COMPAT_BUILD_SCENARIO_BRANCH_GIT
         RERUN_LOCAL_BRANCH=${RERUN_BRANCH//\//_}
         RERUN_CHECKOUT_BRANCH=$RERUN_LOCAL_BRANCH

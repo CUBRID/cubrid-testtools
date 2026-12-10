@@ -131,7 +131,6 @@ function rerun_compat_cci() {
 
     # STEP 3: the testcases (_S64: the server's release branch at its head, as the regular run)
     if [ "$kind" == "S64" ]; then
-        unset BUILD_COMMIT_TIME
         RERUN_BRANCH=$COMPAT_BUILD_SCENARIO_BRANCH_GIT
         RERUN_LOCAL_BRANCH=${RERUN_BRANCH//\//_}
         RERUN_CHECKOUT_BRANCH=$RERUN_LOCAL_BRANCH
