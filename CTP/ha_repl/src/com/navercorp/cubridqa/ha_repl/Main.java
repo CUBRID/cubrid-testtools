@@ -105,6 +105,15 @@ public class Main {
 		System.out.println("Continue Mode: " + context.isContinueMode());
 		checkRequirement(context);
 
+		if (!context.isContinueMode()) {
+			// Clean the logs of the last task before the snapshot below is written, so that the snapshot stays.
+			// runtime.log is kept only when the caller says that it writes the console output of this run into
+			// it (run_ha_repl.sh, through tee, before CTP starts): deleting it then loses the console output of
+			// the whole run. Otherwise it is of an earlier run and is removed like the other files.
+			boolean keepRuntimeLog = "true".equalsIgnoreCase(System.getenv("CTP_KEEP_RUNTIME_LOG"));
+			com.navercorp.cubridqa.common.CommonUtils.cleanFilesByDirectory(context.getCurrentLogDir(), keepRuntimeLog ? "runtime.log" : null);
+		}
+
 		Properties props = context.getProperties();
 		Set set = props.keySet();
 		Log contextSnapshot = new Log(CommonUtils.concatFile(context.getCurrentLogDir(), "main_snapshot.properties"), true, false);
@@ -118,7 +127,6 @@ public class Main {
 		if (context.isContinueMode()) {
 			context.getFeedback().onTaskContinueEvent();
 		} else {
-			com.navercorp.cubridqa.common.CommonUtils.cleanFilesByDirectory(context.getCurrentLogDir());
 			context.getFeedback().onTaskStartEvent();
 			context.getFeedback().onConvertEventStart();
 			Convert c = new Convert(testRoot);
@@ -197,6 +205,32 @@ public class Main {
 		pool.shutdown();
 		pool.awaitTermination(Integer.MAX_VALUE, TimeUnit.DAYS);
 		pool = null;
+
+		reportNotRunTestCases(context);
+	}
+
+	/**
+	 * A test thread takes test cases until the dispatcher has no more, so test cases are left in the dispatcher
+	 * only when every test thread stopped abnormally (for example, the nodes of every env do not answer).
+	 * Report each of them as NOK: otherwise they are in no result, and the task ends with fewer test cases
+	 * than it has and without any failure for them.
+	 */
+	private static void reportNotRunTestCases(Context context) {
+		String filename;
+		int count = 0;
+		while ((filename = Dispatch.getInstance().nextTestFile()) != null) {
+			count++;
+			String info = "[NOK] not run: every test thread stopped before it.";
+			System.err.println("[NOK] " + filename + " (not run: every test thread stopped before it)");
+			try {
+				context.getFeedback().onTestCaseStopEvent(filename, false, 0, info, "", false, false, Constants.SKIP_TYPE_NO);
+			} catch (Throwable t) {
+				t.printStackTrace();
+			}
+		}
+		if (count > 0) {
+			System.err.println("[ERROR] " + count + " test case(s) were not run because every test thread stopped abnormally.");
+		}
 	}
 
 	private static void concurrentDeploy(final Context context, ArrayList<String> envList) throws InterruptedException {

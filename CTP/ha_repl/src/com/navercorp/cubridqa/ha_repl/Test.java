@@ -59,7 +59,26 @@ public class Test {
 	boolean hasCore = false;
 	StringBuffer userInfo = null;
 
-	boolean testCompleted;
+	volatile boolean testCompleted;
+	boolean caseRunning = false;
+	volatile boolean caseTimedOut = false;
+	java.util.Timer caseTimer = new java.util.Timer(true);
+	java.util.TimerTask caseTimeoutTask = null;
+	// The timeout handler and the end of a test case take this lock, so that a handler never runs into the
+	// next test case: it does nothing once the case has ended, and the case waits for a handler that runs.
+	final Object caseTimeoutLock = new Object();
+	boolean caseTimeoutArmed = false;
+	// the dirty check of the database is tried this many times; then the database is taken as dirty and rebuilt
+	static final int MAX_DIRTY_CHECK_TRY = 5;
+	static final int MAX_FLAG_TABLE_TRY = 5;
+	// A test case that ends with an exception is reported as NOK and the test thread goes on with the next
+	// one. After this many of them in a row the env is taken as broken (for example, a node that does not
+	// answer), and the test thread stops instead of spending the time of the retries on every test case left.
+	static final int MAX_ABNORMAL_CASES_IN_A_ROW = 3;
+	// the test case could not be run or checked to the end: NOK even when the dumps are the same or patched
+	boolean caseBroken = false;
+	// taken from the dispatcher and not finished yet: reported as NOK if the test thread stops before it ends
+	String pendingTestFile = null;
 	String currentTestFile;
 	Context context;
 
@@ -97,46 +116,278 @@ public class Test {
 		boolean haveLeapInCurrTestCase = false;
 		boolean haveLeapInLastDB = false;
 		String filename;
+		int abnormalCases = 0;
 
-		while (true) {
-			filename = dispatch.nextTestFile();
-			this.hostManager.refreshConnection();
-			if (filename == null) {
-				context.getFeedback().onStopEnvEvent(hostManager, mlog);
-
-				if (context.shouldCleanupAfterQuit()) {
-					cleanAfterQuit();
-				}
-
-				this.testCompleted = true;
-				break;
+		// A command on a node that runs longer than a test case may run is taken as hung, also between test
+		// cases (connection check, dirty check, rebuild), where the timeout of a test case does not run.
+		int timeoutSecs = context.getTestCaseTimeoutInSecs();
+		if (timeoutSecs > 0) {
+			for (SSHConnect ssh : hostManager.getAllNodeList()) {
+				ssh.setReadTimeoutSecs(timeoutSecs);
 			}
+		}
 
+		try {
+			while (true) {
+				filename = dispatch.nextTestFile();
+				// from here the test case is reported as NOK if it cannot be run
+				pendingTestFile = filename;
+				try {
+					this.hostManager.refreshConnection();
+					if (filename == null) {
+						context.getFeedback().onStopEnvEvent(hostManager, mlog);
+
+						if (context.shouldCleanupAfterQuit()) {
+							cleanAfterQuit();
+						}
+
+						this.testCompleted = true;
+						break;
+					}
+
+					try {
+						haveLeapInCurrTestCase = CommonUtils.containToken(filename, "tz_leap_second_support");
+					} catch (Exception e) {
+						haveLeapInCurrTestCase = false;
+					}
+
+					if (isFinalDatabaseDirty() || haveLeapInCurrTestCase != haveLeapInLastDB) {
+						if (haveLeapInCurrTestCase != haveLeapInLastDB) {
+							mlog.println("ERROR: found different tz_leap_second_support (db: " + haveLeapInLastDB + ", case: " + haveLeapInCurrTestCase + ")");
+						}
+						HaReplUtils.rebuildFinalDatabase(context, hostManager, mlog, haveLeapInCurrTestCase ? "tz_leap_second_support=yes" : "");
+					} else {
+						mlog.println("Needn't rebuild database.");
+					}
+
+					haveLeapInLastDB = haveLeapInCurrTestCase;
+					rebuildFinalFlagTable();
+
+					executeTest(new File(filename));
+					pendingTestFile = null;
+					this.finishedLog.println(filename);
+					abnormalCases = 0;
+				} catch (Exception e) {
+					if (filename == null) {
+						// no test case is left: nothing to go on with
+						throw e;
+					}
+					abnormalCases++;
+					boolean stop = abnormalCases >= MAX_ABNORMAL_CASES_IN_A_ROW;
+					if (!caseRunning && pendingTestFile == null) {
+						// its result is already reported and the exception came after that
+						markFinished(filename);
+					}
+					// One exception does not stop the env: the test case is reported as NOK, and the next one
+					// checks the database again (and rebuilds it) before it runs.
+					reportAbnormalCase(e, stop);
+					if (stop) {
+						String msg = "[ERROR] test thread of " + hostManager.getEnvId() + " stops: " + abnormalCases + " test cases in a row ended with an error.";
+						System.err.println(msg);
+						try {
+							mlog.println(msg);
+						} catch (Throwable ignored) {
+						}
+						break;
+					}
+				}
+			}
+		} catch (Throwable t) {
+			// An error (not an exception), or an exception with no test case left: the test thread stops.
+			// Without this, the monitor of this env waits for testCompleted forever and the whole task never ends.
+			reportAbnormalCase(t, true);
+		} finally {
+			caseTimer.cancel();
+			this.testCompleted = true;
+		}
+	}
+
+	/*
+	 * Reports the test case that the test thread could not finish (an exception or an error escaped) as NOK,
+	 * so that it is not lost without any result. stop tells whether the test thread stops after it or goes on
+	 * with the next test case.
+	 */
+	private void reportAbnormalCase(Throwable t, boolean stop) {
+		if (caseRunning) {
+			// The timeout of the test case must not fire in a later test case. A handler that already runs is
+			// waited for.
 			try {
-				haveLeapInCurrTestCase = CommonUtils.containToken(filename, "tz_leap_second_support");
-			} catch (Exception e) {
-				haveLeapInCurrTestCase = false;
+				stopCaseTimeout();
+			} catch (Throwable ignored) {
 			}
+		}
 
-			if (isFinalDatabaseDirty() || haveLeapInCurrTestCase != haveLeapInLastDB) {
-				if (haveLeapInCurrTestCase != haveLeapInLastDB) {
-					mlog.println("ERROR: found different tz_leap_second_support (db: " + haveLeapInLastDB + ", case: " + haveLeapInCurrTestCase + ")");
-				}
-				HaReplUtils.rebuildFinalDatabase(context, hostManager, mlog, haveLeapInCurrTestCase ? "tz_leap_second_support=yes" : "");
-			} else {
-				mlog.println("Needn't rebuild database.");
+		java.io.StringWriter sw = new java.io.StringWriter();
+		t.printStackTrace(new java.io.PrintWriter(sw));
+		String where = caseRunning ? "while running " + currentTestFile
+				: pendingTestFile != null ? "before running " + pendingTestFile : "between test cases (last test case: " + currentTestFile + ")";
+		String info = "[ERROR] test thread of " + hostManager.getEnvId() + (stop ? " stopped abnormally " : " got an error ") + where
+				+ (stop ? "" : ". It goes on with the next test case.") + Constants.LINE_SEPARATOR + sw.toString();
+
+		System.err.println(info);
+		try {
+			mlog.println(info);
+		} catch (Throwable ignored) {
+		}
+
+		if (caseRunning) {
+			// report the test case that was running, so that it is shown as NOK instead of being lost
+			try {
+				// same line as a normal NOK: backupTestResults() collects the dumps of the test cases with it
+				mlog.println("[NOK] " + currentTestFile);
+			} catch (Throwable ignored) {
 			}
+			try {
+				context.getFeedback().onTestCaseStopEvent(currentTestFile, false, 0, info, hostManager.getEnvId(), caseTimedOut, false, Constants.SKIP_TYPE_NO);
+			} catch (Throwable ignored) {
+			}
+			caseRunning = false;
+			closeCaseLogs();
+			markFinished(pendingTestFile != null ? pendingTestFile : currentTestFile);
+		} else if (pendingTestFile != null) {
+			// taken from the dispatcher but stopped before it ran (connection check, dirty check, rebuild, flag
+			// table): report it as NOK so that it is not lost without any result
+			String notRun = new File(pendingTestFile).getAbsolutePath();
+			try {
+				mlog.println("[NOK] " + notRun);
+			} catch (Throwable ignored) {
+			}
+			try {
+				context.getFeedback().onTestCaseStopEvent(notRun, false, 0, "[NOK] not run: the test thread got an error before it." + Constants.LINE_SEPARATOR + info,
+						hostManager.getEnvId(), false, false, Constants.SKIP_TYPE_NO);
+			} catch (Throwable ignored) {
+			}
+			markFinished(pendingTestFile);
+		}
+		pendingTestFile = null;
+	}
 
-			haveLeapInLastDB = haveLeapInCurrTestCase;
-			rebuildFinalFlagTable();
+	/*
+	 * Writes the test case into the list of the finished ones (dispatch_tc_FIN_<env>.txt), which the continue
+	 * mode leaves out. A test case that is reported as NOK here has a result, so it is in the list like the
+	 * ones that ran through: otherwise a continued task runs it again and it has two results.
+	 */
+	private void markFinished(String testFile) {
+		if (testFile == null) {
+			return;
+		}
+		try {
+			this.finishedLog.println(testFile);
+		} catch (Throwable ignored) {
+		}
+	}
 
-			executeTest(new File(filename));
-			this.finishedLog.println(filename);
+	/*
+	 * Closes the dump files of the test case. They are closed at the end of executeTest(); this is for a test
+	 * case that an exception ended before that (closing a closed one does nothing).
+	 */
+	private void closeCaseLogs() {
+		try {
+			for (Log dumpLog : new ArrayList<Log>(this.logHashTable.values())) {
+				dumpLog.close();
+			}
+		} catch (Throwable ignored) {
+		}
+		try {
+			if (masterDumpLog != null) {
+				masterDumpLog.close();
+			}
+		} catch (Throwable ignored) {
 		}
 	}
 
 	public boolean isTestCompleted() {
 		return this.testCompleted;
+	}
+
+	private void startCaseTimeout() {
+		final int timeoutSecs = context.getTestCaseTimeoutInSecs();
+		synchronized (caseTimeoutLock) {
+			caseTimedOut = false;
+			caseTimeoutArmed = timeoutSecs > 0;
+		}
+		if (timeoutSecs <= 0) {
+			return;
+		}
+		caseTimeoutTask = new java.util.TimerTask() {
+			public void run() {
+				synchronized (caseTimeoutLock) {
+					// the test case ended while this task was about to run
+					if (!caseTimeoutArmed) {
+						return;
+					}
+					try {
+						onCaseTimeout(timeoutSecs);
+					} catch (Throwable e) {
+						// an exception out of a task ends the timer thread, and no later test case could start
+						// its timeout; the test case is still NOK, because caseTimedOut is set first
+						try {
+							mlog.println("[TIMEOUT] error in the timeout handler: " + e);
+						} catch (Throwable ignored) {
+						}
+					}
+				}
+			}
+		};
+		caseTimer.schedule(caseTimeoutTask, timeoutSecs * 1000L);
+	}
+
+	/*
+	 * Ends the timeout of the test case before its results are checked. A handler that already runs is waited
+	 * for, so it cannot stop processes or close connections while the results are checked or the next test
+	 * case rebuilds the database; a handler that has not started yet does nothing.
+	 */
+	private void stopCaseTimeout() {
+		synchronized (caseTimeoutLock) {
+			caseTimeoutArmed = false;
+		}
+		if (caseTimeoutTask != null) {
+			caseTimeoutTask.cancel();
+			caseTimeoutTask = null;
+			caseTimer.purge();
+		}
+	}
+
+	/*
+	 * Runs in the timer thread. The test thread is usually blocked in an SSH command that waits for a hung
+	 * process on a node, so stop the CUBRID processes and csql of this env on every node: the blocked command
+	 * then returns, the rest of the test case is skipped, and the next test case rebuilds the database
+	 * because it is dirty. The stacks of the processes are logged first, since they show where it hung.
+	 */
+	private void onCaseTimeout(int timeoutSecs) {
+		caseTimedOut = true;
+		mlog.println("[TIMEOUT] " + currentTestFile + " ran longer than " + timeoutSecs + " seconds. Stop the CUBRID processes on the nodes.");
+
+		String script = "for p in `pgrep -u $USER 'cub_server|cub_pl|csql'`; do echo \"== $p `ps -o args= -p $p`\"; timeout 60 pstack $p; done; "
+				+ "pkill -9 -u $USER -x csql; pkill -9 -u $USER cub; " + HaReplUtils.CMD_KILL_CUBRID_PROCESSES;
+
+		for (SSHConnect ssh : hostManager.getAllNodeList()) {
+			SSHConnect killer = null;
+			try {
+				// a new connection: the connection of the test thread is in use, and it may not answer
+				killer = new SSHConnect(ssh.getHost(), ssh.getPort(), ssh.getUser(), ssh.getPwd(), SSHConnect.SERVICE_TYPE_SSH);
+				killer.setReadTimeoutSecs(300);
+				String result = killer.execute(new GeneralScriptInput(script));
+				mlog.println("[TIMEOUT] stacks and stop on " + ssh.toString() + Constants.LINE_SEPARATOR + result);
+			} catch (Throwable e) {
+				mlog.println("[TIMEOUT] fail to stop the processes on " + ssh.toString() + ": " + e.getMessage());
+			} finally {
+				if (killer != null) {
+					killer.close();
+				}
+			}
+		}
+
+		// if the test thread still waits on a connection that does not answer, closing it makes the command fail
+		// (A statement that waits in JDBC needs nothing here: when the processes are stopped above, its socket
+		// is closed; when the host itself does not answer, the JDBC driver finds it with the ping that it
+		// sends to the broker while it waits for the result, and fails the statement.)
+		for (SSHConnect ssh : hostManager.getAllNodeList()) {
+			try {
+				ssh.close();
+			} catch (Throwable e) {
+			}
+		}
 	}
 
 	public void close() {
@@ -162,7 +413,10 @@ public class Test {
 		}
 
 		context.getFeedback().onTestCaseStartEvent(this.currentTestFile, this.hostManager.getEnvId());
+		caseRunning = true;
+		startCaseTimeout();
 
+		caseBroken = false;
 		failCount = 0;
 		testCount = 0;
 		checkCount = 0;
@@ -195,12 +449,21 @@ public class Test {
 		boolean isSQL, isCMD;
 		HoldCasCheck holdCasCheck;
 		int holdCasAffected;
+		boolean timeoutReported = false;
 		try {
 			tr = new TestReader(f, this.commonReader);
 			main: while (true) {
 				stmt = tr.readOneStatement();
 				if (stmt == null)
 					break;
+
+				if (caseTimedOut) {
+					String info = "[NOK]: [" + tr.lineNum + "] TIMEOUT: the test case ran longer than " + context.getTestCaseTimeoutInSecs() + " seconds. The rest of it is skipped.";
+					addFail(info);
+					log(info);
+					timeoutReported = true;
+					break main;
+				}
 
 				stmtCount++;
 				
@@ -276,16 +539,39 @@ public class Test {
 			}
 		} catch (Exception e) {
 			mlog.println(e.getMessage());
-		} finally {			
-			tr.close();
+			if (!caseTimedOut) {
+				// the rest of the test case is skipped (a node that stopped answering, a file that cannot be
+				// read, ...): without this it is OK when the dumps so far are the same
+				// (a timeout is reported after the loop instead)
+				String info = "[NOK]: [" + (tr == null ? 0 : tr.lineNum) + "] ERROR: " + e + ". The rest of the test case is skipped.";
+				addFail(info);
+				log(info);
+				caseBroken = true;
+			}
+		} finally {
+			if (tr != null) {
+				tr.close();
+			}
 			this.hostManager.clearJdbcConns();
 		}
-		
+
+		// From here the handler cannot run any more: the results below are checked with the nodes as they are.
+		stopCaseTimeout();
+		if (caseTimedOut && !timeoutReported) {
+			// it timed out in the last statement or in a check, where the loop above does not look at it
+			String info = "[NOK]: TIMEOUT: the test case ran longer than " + context.getTestCaseTimeoutInSecs() + " seconds.";
+			addFail(info);
+			log(info);
+		}
+
 		int failResolveMode = context.getHaSyncFailureResolveMode();
-		
+
 		boolean backupYn = failResolveMode == Constants.HA_SYNC_FAILURE_RESOLVE_MODE_CONTINUE;
 
 		boolean testcasePassed = verifyResults(logFilename, backupYn);  //hasCore has been updated
+		if (caseTimedOut || caseBroken) {
+			testcasePassed = false;
+		}
 
 		if (context.isFailureBackup() && hasCore == false && testcasePassed == false) {
 			String backupDir = collectMoreInfoWhenFail();
@@ -310,8 +596,11 @@ public class Test {
 
 		long endTime = System.currentTimeMillis();
 
-		context.getFeedback().onTestCaseStopEvent(currentTestFile, testcasePassed, endTime - startTime, userInfo.toString(), hostManager.getEnvId(), false, hasCore,
+		context.getFeedback().onTestCaseStopEvent(currentTestFile, testcasePassed, endTime - startTime, userInfo.toString(), hostManager.getEnvId(), caseTimedOut, hasCore,
 				Constants.SKIP_TYPE_NO);
+		caseRunning = false;
+		// reported: an exception after this must not report it again as "not run"
+		pendingTestFile = null;
 		
 		System.out.println("[TESTCASE] " + currentTestFile + " " + (endTime - startTime) + "ms " + hostManager.getEnvId() + " " + "[" + resultType + "]");
 		if (hasCore) {
@@ -349,6 +638,9 @@ public class Test {
 		ArrayList<String> actualResultList = null;
 		boolean sameData = false;
 		do {
+			if (caseTimedOut) {
+				throw new SyncException();
+			}
 			try {
 				expectResult = executeOnMaster(isSQL, isCMD, stmt, false);
 				
@@ -477,8 +769,8 @@ public class Test {
 			error = null;
 			cat = null;
 			coreStack = null;
+			hitHost = ssh.getHost().trim();
 			try {
-				hitHost = ssh.getHost().trim();
 				checkScript = new GeneralScriptInput("find $CUBRID -name \"core.*\" | wc -l");
 				result = ssh.execute(checkScript);
 				mlog.println("Check core on " + hitHost + ":     \t\t\t" + result.trim());
@@ -509,7 +801,15 @@ public class Test {
 
 			} catch (Exception e) {
 				mlog.println("Fail to check important errors: " + e.getMessage() + " in " + ssh.toString());
-				continue;
+				String checkFail = "FAIL TO CHECK CORE/FATAL ERROR on host " + ssh.getUser() + "@" + hitHost + ": " + e;
+				if (error == null) {
+					// the node is not checked: NOK, not OK (it is not a core, so hasCore is not set)
+					this.addFail("[NOK] " + checkFail);
+					caseBroken = true;
+					continue;
+				}
+				// a core was found before the check failed: report it as found
+				error = error + Constants.LINE_SEPARATOR + checkFail;
 			}
 
 			if (backupYn) {
@@ -845,19 +1145,18 @@ public class Test {
 	}
 
 	private boolean isFinalDatabaseDirty() {
-		boolean result;
-		int loop = 1;
-		while (true) {
+		for (int loop = 1; loop <= MAX_DIRTY_CHECK_TRY; loop++) {
 			try {
 				mlog.println("Begin to check whether database is dirty ... try " + loop);
-				result = __isDatabaseDirty();
-				break;
+				return __isDatabaseDirty();
 			} catch (Exception e) {
 				mlog.println("got error when check whether database is dirty: " + e.getMessage());
 			}
-			loop ++;
 		}
-		return result;
+		// a node that keeps failing the check: rebuild the database (tried a few times too) instead of checking
+		// forever, so that the test thread goes on and the task can end
+		mlog.println("fail to check whether database is dirty " + MAX_DIRTY_CHECK_TRY + " times. Take it as dirty.");
+		return true;
 	}
 
 	private boolean __isDatabaseDirty() throws Exception {
@@ -903,15 +1202,20 @@ public class Test {
 		return false;
 	}
 
-	private void rebuildFinalFlagTable() {
-		while (true) {
+	private void rebuildFinalFlagTable() throws Exception {
+		Exception last = null;
+		for (int loop = 1; loop <= MAX_FLAG_TABLE_TRY; loop++) {
 			try {
 				__rebuildFlagTable();
-				break;
+				return;
 			} catch (Exception e) {
-				mlog.println("error to rebuild flag table: " + e.getMessage());
+				last = e;
+				mlog.println("error to rebuild flag table (try " + loop + "): " + e.getMessage());
 			}
 		}
+		// the master keeps failing: end with an exception instead of trying forever. The test case is then
+		// reported as NOK (not run) and the test thread goes on with the next one (see runAll).
+		throw new Exception("fail to rebuild flag table " + MAX_FLAG_TABLE_TRY + " times", last);
 	}
 
 	private void __rebuildFlagTable() throws Exception {
@@ -945,6 +1249,9 @@ public class Test {
 		long end_time;
 
 		while (true) {
+			if (caseTimedOut) {
+				throw new SyncException();
+			}
 			result = ssh.execute(script).trim();
 			mlog.print("  (" + (index++) + ") Wait data replicated ... ");
 			if (result.indexOf("GOOD-" + expectedFlagId) != -1) {
@@ -984,7 +1291,7 @@ public class Test {
 		s.append("cubrid service stop;");
 		s.append("cubrid hb stop;");
 		s.append("pkill cub").append(";");
-		s.append("ipcs | grep $USER | awk '{print $2}' | xargs -i ipcrm -m {}").append(";");
+		s.append(HaReplUtils.CMD_REMOVE_SHARED_MEMORY).append(";");
 
 		ArrayList<SSHConnect> list = hostManager.getAllNodeList();
 		for (SSHConnect ssh : list) {
