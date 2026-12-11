@@ -174,6 +174,10 @@ public class Test {
 					}
 					abnormalCases++;
 					boolean stop = abnormalCases >= MAX_ABNORMAL_CASES_IN_A_ROW;
+					if (!caseRunning && pendingTestFile == null) {
+						// its result is already reported and the exception came after that
+						markFinished(filename);
+					}
 					// One exception does not stop the env: the test case is reported as NOK, and the next one
 					// checks the database again (and rebuilds it) before it runs.
 					reportAbnormalCase(e, stop);
@@ -239,6 +243,7 @@ public class Test {
 			}
 			caseRunning = false;
 			closeCaseLogs();
+			markFinished(pendingTestFile != null ? pendingTestFile : currentTestFile);
 		} else if (pendingTestFile != null) {
 			// taken from the dispatcher but stopped before it ran (connection check, dirty check, rebuild, flag
 			// table): report it as NOK so that it is not lost without any result
@@ -252,8 +257,24 @@ public class Test {
 						hostManager.getEnvId(), false, false, Constants.SKIP_TYPE_NO);
 			} catch (Throwable ignored) {
 			}
+			markFinished(pendingTestFile);
 		}
 		pendingTestFile = null;
+	}
+
+	/*
+	 * Writes the test case into the list of the finished ones (dispatch_tc_FIN_<env>.txt), which the continue
+	 * mode leaves out. A test case that is reported as NOK here has a result, so it is in the list like the
+	 * ones that ran through: otherwise a continued task runs it again and it has two results.
+	 */
+	private void markFinished(String testFile) {
+		if (testFile == null) {
+			return;
+		}
+		try {
+			this.finishedLog.println(testFile);
+		} catch (Throwable ignored) {
+		}
 	}
 
 	/*
@@ -1192,8 +1213,8 @@ public class Test {
 				mlog.println("error to rebuild flag table (try " + loop + "): " + e.getMessage());
 			}
 		}
-		// the master keeps failing: stop the test thread (reportAbnormalStop) instead of trying forever, so that
-		// the task can end
+		// the master keeps failing: end with an exception instead of trying forever. The test case is then
+		// reported as NOK (not run) and the test thread goes on with the next one (see runAll).
 		throw new Exception("fail to rebuild flag table " + MAX_FLAG_TABLE_TRY + " times", last);
 	}
 
