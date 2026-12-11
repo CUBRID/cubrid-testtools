@@ -92,7 +92,7 @@ repo=${repo%/}
 repo=${repo%.git}
 repo=${repo##*/}
 
-# init.sh reads the TC pin table of a develop or feature/** build once per message
+# init.sh reads the TC pin table of a store_01 develop build once per message
 if [ -n "$TC_PIN_BRANCH" ] && [ "$branch_name" == "$TC_PIN_BRANCH" ]; then
     [ -n "$TC_PIN_ERROR" ] && echo "ERROR: no TC pin for this build: the consumer log has the reason" && exit 1
     pin_var=TC_PIN_`echo $repo | tr 'a-z-' 'A-Z_'`

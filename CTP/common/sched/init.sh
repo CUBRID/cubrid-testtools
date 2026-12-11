@@ -74,12 +74,9 @@ function analyzeMessageInfo() {
 # one read, so a follow row that moves during the run cannot give two workers different TC.
 function exportTcPin() {
     local pin
-    # store_99 holds manual builds
-    [ "$BUILD_STORE_ID" != "store_99" ] || return 0
-    case $BUILD_SCENARIO_BRANCH_GIT in
-    develop | feature/*) ;;
-    *) return 0 ;;
-    esac
+    # BUILD_SCENARIO_BRANCH_GIT comes from the sender's conf by minor version, not from the engine branch.
+    # The regular producer sends develop builds from store_01; feature builds are sent by hand from store_99.
+    [ "$BUILD_STORE_ID" == "store_01" ] && [ "$BUILD_SCENARIO_BRANCH_GIT" == "develop" ] || return 0
     export TC_PIN_BRANCH=$BUILD_SCENARIO_BRANCH_GIT
     if ! pin=`${CTP_HOME}/common/script/read_tc_pin -b "$TC_PIN_BRANCH" -e "${BUILD_ID##*-}"`; then
         # run_git_update stops on this value, so tests that take no TC still run

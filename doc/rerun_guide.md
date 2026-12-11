@@ -38,8 +38,8 @@ start_consumer.sh (every consumer of the original queue)
   `MKEY_RERUN_CASE_COUNT`. The producer makes the token when it claims the request; qaresu keeps only
   its SHA-256 and the `msg_sended` copy has it masked. The consumer passes it to QAHome on curl's stdin,
   never on a command line.
-* Testcases: `run_git_update` takes them the way the original run did (CUBRIDQA-1740): a develop or
-  `feature/**` build takes the commits of its row in the TC pin table, which `init.sh` reads once per message
+* Testcases: `run_git_update` takes them the way the original run did (CUBRIDQA-1740): a store_01
+  develop build takes the commits of its row in the TC pin table, which `init.sh` reads once per message
   (`TC_PIN_*`, also passed to the shell / isolation test nodes); other builds take the branch head. A row still
   moves while it is the top `follow` row, so when the original run read it then, a rerun can take TC fixes
   merged after the original run. A build the table holds no row for (one from before the table) ends with an

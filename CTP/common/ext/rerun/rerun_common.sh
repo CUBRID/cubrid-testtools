@@ -36,7 +36,7 @@
 #   - install the same build the regular run_<family>.sh installs, but never call run_<family>.sh and never
 #     write conf/*_runtime.conf (the daily continue mode reuses them): rerun confs live in RERUN_WORK;
 #   - update the testcase checkout of BUILD_SCENARIO_BRANCH_GIT under a timeout with run_git_update, the way the
-#     original run did: a develop or feature/** build takes the TC pin init.sh read (TC_PIN_*, CUBRIDQA-1740),
+#     original run did: a store_01 develop build takes the TC pin init.sh read (TC_PIN_*, CUBRIDQA-1740),
 #     other builds take the branch head. A pull request rerun
 #     (MKEY_RERUN_TC_REF) then checks out the pull request's commit QAHome pinned (MKEY_RERUN_TC_SHA) instead.
 #     A fix rerun (MKEY_RERUN_FIX=Y) checks out MKEY_RERUN_TC_SHA (on MKEY_RERUN_TC_REF when the fix was made on a
