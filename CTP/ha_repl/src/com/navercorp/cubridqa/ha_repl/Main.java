@@ -198,6 +198,32 @@ public class Main {
 		pool.shutdown();
 		pool.awaitTermination(Integer.MAX_VALUE, TimeUnit.DAYS);
 		pool = null;
+
+		reportNotRunTestCases(context);
+	}
+
+	/**
+	 * A test thread takes test cases until the dispatcher has no more, so test cases are left in the dispatcher
+	 * only when every test thread stopped abnormally (for example, the nodes of every env do not answer).
+	 * Report each of them as NOK: otherwise they are in no result, and the task ends with fewer test cases
+	 * than it has and without any failure for them.
+	 */
+	private static void reportNotRunTestCases(Context context) {
+		String filename;
+		int count = 0;
+		while ((filename = Dispatch.getInstance().nextTestFile()) != null) {
+			count++;
+			String info = "[NOK] not run: every test thread stopped before it.";
+			System.err.println("[NOK] " + filename + " (not run: every test thread stopped before it)");
+			try {
+				context.getFeedback().onTestCaseStopEvent(filename, false, 0, info, "", false, false, Constants.SKIP_TYPE_NO);
+			} catch (Throwable t) {
+				t.printStackTrace();
+			}
+		}
+		if (count > 0) {
+			System.err.println("[ERROR] " + count + " test case(s) were not run because every test thread stopped abnormally.");
+		}
 	}
 
 	private static void concurrentDeploy(final Context context, ArrayList<String> envList) throws InterruptedException {
