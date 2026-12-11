@@ -533,7 +533,7 @@ function rerun_set_tc_commit() {
 
 # rerun_tc_checkout_script <file>: append the shell lines that finish a testcase update in "$d" after
 # run_git_update: they check run_git_update's own report (its "ERROR:" line, and the "[checkout]" line that
-# the original run's shell and isolation also take as the sign of success), then for a pull request rerun fetch RERUN_TC_REF from the testcase
+# shell and isolation also take as success), then for a pull request rerun fetch RERUN_TC_REF from the testcase
 # repository (a temporary remote made the way run_git_update makes auto_update_url: the checkout's origin
 # with conf/common.conf's git_user / git_pwd; removed again, and the URL never printed) and check out
 # RERUN_TC_SHA, which must be on it: not the head, which may have moved since the request. Every failure prints

@@ -93,9 +93,9 @@ public class TestCaseGithub {
 			ShellScriptInput scripts = new ShellScriptInput();
 			// the run_git_update of the Worker's CTP applies the TC pin, so the CTP goes first
 			DeployOneNode.addUpgradeCtpCommands(context, scripts);
-			for (Map.Entry<String, String> pin : System.getenv().entrySet()) {
-				if (pin.getKey().startsWith("TC_PIN_")) {
-					scripts.addCommand("export " + pin.getKey() + "=" + pin.getValue());
+			for (Map.Entry<String, String> env : System.getenv().entrySet()) {
+				if (env.getKey().startsWith("TC_PIN_")) {
+					scripts.addCommand("export " + env.getKey() + "=" + env.getValue());
 				}
 			}
 			scripts.addCommand("run_git_update -f " + context.getTestCaseRoot() + " -b " + context.getTestCaseBranch() + "  2>&1");

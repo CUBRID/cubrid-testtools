@@ -87,9 +87,9 @@ public class TestCaseGithub {
 		scripts.addCommand("./upgrade.sh");
 		if (needUpdateScenario) {
 			scripts.addCommand("cd ");
-			for (Map.Entry<String, String> pin : System.getenv().entrySet()) {
-				if (pin.getKey().startsWith("TC_PIN_")) {
-					scripts.addCommand("export " + pin.getKey() + "=" + pin.getValue());
+			for (Map.Entry<String, String> env : System.getenv().entrySet()) {
+				if (env.getKey().startsWith("TC_PIN_")) {
+					scripts.addCommand("export " + env.getKey() + "=" + env.getValue());
 				}
 			}
 			scripts.addCommand("run_git_update -f " + context.getTestCaseRoot() + " -b " + context.getTestCaseBranch() + " 2>&1");

@@ -68,7 +68,8 @@ git init -q --bare || fail "cannot set up $GIT_DIR"
 SECONDS=0
 while :; do
     i=1
-    until git fetch -q --no-tags --depth 1 https://github.com/CUBRID/cubrid.git refs/heads/tc-pin; do
+    # git over https has no stall limit by default, and a hung fetch would hold init.sh and the consumer
+    until timeout 60 git fetch -q --no-tags --depth 1 https://github.com/CUBRID/cubrid.git refs/heads/tc-pin; do
         [ $i -lt 5 ] || fail "fetch of the TC pin table failed 5 times"
         echo "[warn] fetch of the TC pin table attempt $i/5 failed; retrying in $((i * 10))s" >&2
         sleep $((i * 10))
