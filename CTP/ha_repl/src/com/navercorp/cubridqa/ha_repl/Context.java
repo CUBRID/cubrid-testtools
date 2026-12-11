@@ -227,6 +227,32 @@ public class Context {
 		return this.scenario;
 	}
 
+	/**
+	 * Whether a table gets an invisible replication key column instead of a primary key on its first column. It needs
+	 * invisible columns and the replication option, so it applies to 11.5 or later only, whatever the configuration.
+	 */
+	public boolean isHiddenReplicationKey() {
+		return isHiddenReplicationKeyConfigured() && supportsHiddenReplicationKey(getBuildId());
+	}
+
+	public boolean isHiddenReplicationKeyConfigured() {
+		return CommonUtils.convertBoolean(getProperty(com.navercorp.cubridqa.ha_repl.common.Constants.HIDDEN_REPLICATION_KEY_YES_OR_NO, "false").trim());
+	}
+
+	static boolean supportsHiddenReplicationKey(String buildId) {
+		if (buildId == null) {
+			return false;
+		}
+		String[] parts = buildId.split("[.-]");
+		try {
+			int major = Integer.parseInt(parts[0]);
+			int minor = Integer.parseInt(parts[1]);
+			return major > 11 || (major == 11 && minor >= 5);
+		} catch (RuntimeException e) {
+			return false;
+		}
+	}
+
 	public boolean isReInstallTestBuildYn() {
 		return reInstallTestBuildYn;
 	}

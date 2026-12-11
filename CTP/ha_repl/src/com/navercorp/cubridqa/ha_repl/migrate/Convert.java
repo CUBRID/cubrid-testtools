@@ -30,9 +30,15 @@ public class Convert {
 
 	String rootFilename;
 	int count = 0;
+	boolean hiddenReplicationKey = false;
 
 	public Convert(String rootFilename) {
+		this(rootFilename, false);
+	}
+
+	public Convert(String rootFilename, boolean hiddenReplicationKey) {
 		this.rootFilename = rootFilename;
+		this.hiddenReplicationKey = hiddenReplicationKey;
 		System.out.println("Convert Root:  " + this.rootFilename);
 	}
 
@@ -68,7 +74,7 @@ public class Convert {
 			System.out.println(count);
 		}
 		count++;
-		SQLFileReader r = new SQLFileReader(f);
+		SQLFileReader r = new SQLFileReader(f, hiddenReplicationKey);
 		try {
 			r.convert();
 		} finally {

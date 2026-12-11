@@ -598,9 +598,17 @@ public class Test {
 	private ArrayList<String> getCheckSQLForDML() throws Exception {
 		SSHConnect ssh = hostManager.getHost("master");
 		String script = "cd $CUBRID;";
+		if (context.isHiddenReplicationKey()) {
+			// t.* has no invisible column, so count the visible ones for ORDER BY
+			script += "csql -u dba "
+					+ hostManager.getTestDb()
+					+ " -c \"select 'FIND'||'_'||'PK_CLASS', class_name, count(*) from db_attribute where is_invisible='NO' and class_name in (select class_name from db_class where is_system_class='NO' and lower(class_name)<>'qa_system_tb_flag' and (class_name in (select class_name from db_index where is_primary_key='YES') or class_name in (select class_name from db_attribute where attr_name='"
+					+ Constants.HIDDEN_REPLICATION_KEY_NAME + "'))) group by class_name;\" | grep 'FIND_PK_CLASS' ";
+		} else {
 		script += "csql -u dba "
 				+ hostManager.getTestDb()
 				+ " -c \"select 'FIND'||'_'||'PK_CLASS', class_name, count(*) from db_attribute where class_name in (select distinct class_name from db_index where is_primary_key='YES' and class_name in (select class_name from db_class where is_system_class='NO' and lower(class_name)<>'qa_system_tb_flag')) group by class_name;\" | grep 'FIND_PK_CLASS' ";
+		}
 		GeneralScriptInput csql = new GeneralScriptInput(script);
 		String tablesResult = ssh.execute(csql);
 		ArrayList<String[]> tablesToBeVerified = HaReplUtils.extractTableToBeVerified(tablesResult, "FIND_PK_CLASS");
