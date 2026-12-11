@@ -703,6 +703,10 @@ public class CommonUtils {
 			return;
 
 		File[] subList = new File(dir).listFiles();
+		if (subList == null) {
+			// the directory does not exist (yet)
+			return;
+		}
 		for (File file : subList) {
 			if (file.isFile() && !file.getName().equals(keepFileName))
 				file.delete();

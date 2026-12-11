@@ -106,7 +106,8 @@ function run_ha_repl()
    fi
 
    #execute testing
-   ctp.sh ha_repl -c $ha_repl_fm_test_conf 2>&1 | tee $tmplog
+   #CTP_KEEP_RUNTIME_LOG: CTP cleans current_runtime_logs when a new test starts; tell it to keep runtime.log, which tee writes
+   CTP_KEEP_RUNTIME_LOG=true ctp.sh ha_repl -c $ha_repl_fm_test_conf 2>&1 | tee $tmplog
    cd -
 }
 

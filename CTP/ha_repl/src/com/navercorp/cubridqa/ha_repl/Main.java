@@ -105,6 +105,15 @@ public class Main {
 		System.out.println("Continue Mode: " + context.isContinueMode());
 		checkRequirement(context);
 
+		if (!context.isContinueMode()) {
+			// Clean the logs of the last task before the snapshot below is written, so that the snapshot stays.
+			// runtime.log is kept only when the caller says that it writes the console output of this run into
+			// it (run_ha_repl.sh, through tee, before CTP starts): deleting it then loses the console output of
+			// the whole run. Otherwise it is of an earlier run and is removed like the other files.
+			boolean keepRuntimeLog = "true".equalsIgnoreCase(System.getenv("CTP_KEEP_RUNTIME_LOG"));
+			com.navercorp.cubridqa.common.CommonUtils.cleanFilesByDirectory(context.getCurrentLogDir(), keepRuntimeLog ? "runtime.log" : null);
+		}
+
 		Properties props = context.getProperties();
 		Set set = props.keySet();
 		Log contextSnapshot = new Log(CommonUtils.concatFile(context.getCurrentLogDir(), "main_snapshot.properties"), true, false);
@@ -118,8 +127,6 @@ public class Main {
 		if (context.isContinueMode()) {
 			context.getFeedback().onTaskContinueEvent();
 		} else {
-			// keep runtime.log: run_ha_repl.sh writes the console output into it through tee before CTP starts
-			com.navercorp.cubridqa.common.CommonUtils.cleanFilesByDirectory(context.getCurrentLogDir(), "runtime.log");
 			context.getFeedback().onTaskStartEvent();
 			context.getFeedback().onConvertEventStart();
 			Convert c = new Convert(testRoot);

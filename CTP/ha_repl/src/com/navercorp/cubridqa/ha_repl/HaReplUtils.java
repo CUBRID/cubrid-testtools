@@ -38,6 +38,13 @@ public class HaReplUtils {
 
 	private static int MAX_TRY_WAIT_STATUS = 180;
 
+	// Shell commands that are run on a node in more than one place (database rebuild, test case timeout,
+	// clean after quit).
+	/** kills the processes of the user whose name has "cub" (cub_server, cub_master, cub_broker, ...) */
+	public static final String CMD_KILL_CUBRID_PROCESSES = "ps -u $USER | grep cub | awk '{print $1}' | grep -v PID | xargs -i kill -9 {}";
+	/** removes the shared memory segments of the user */
+	public static final String CMD_REMOVE_SHARED_MEMORY = "ipcs | grep $USER | awk '{print $2}' | xargs -i ipcrm -m {}";
+
 	public static void rebuildFinalDatabase(Context context, InstanceManager hostManager, Log log, String... params) {
 		int maxTry = 5;
 		int loop = 1;
@@ -59,7 +66,7 @@ public class HaReplUtils {
 
 		StringBuffer s = new StringBuffer();
 		s.append(
-				"pkill -u $USER cub;ps -u $USER | grep cub | awk '{print $1}' | grep -v PID | xargs -i  kill -9 {}; ipcs | grep $USER | awk '{print $2}' | xargs -i ipcrm -m {};cubrid deletedb "
+				"pkill -u $USER cub;" + CMD_KILL_CUBRID_PROCESSES + "; " + CMD_REMOVE_SHARED_MEMORY + ";cubrid deletedb "
 						+ hostManager.getTestDb()).append(";");
 		s.append("cd ${CUBRID}/databases/").append(";");
 		if (CommonUtils.isEmpty(hostManager.getTestDb()) == false) {
