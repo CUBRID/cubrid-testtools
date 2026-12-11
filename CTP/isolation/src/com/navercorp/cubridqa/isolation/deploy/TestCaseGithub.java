@@ -32,6 +32,7 @@ import com.navercorp.cubridqa.isolation.Context;
 import com.navercorp.cubridqa.isolation.IsolationHelper;
 import com.navercorp.cubridqa.isolation.IsolationScriptInput;
 import com.navercorp.cubridqa.shell.common.SSHConnect;
+import java.util.Map;
 
 public class TestCaseGithub {
 
@@ -86,11 +87,12 @@ public class TestCaseGithub {
 		scripts.addCommand("./upgrade.sh");
 		if (needUpdateScenario) {
 			scripts.addCommand("cd ");
-			String buildCommitTime = System.getenv("BUILD_COMMIT_TIME");
-			if (!CommonUtils.isEmpty(buildCommitTime)) {
-				scripts.addCommand("export BUILD_COMMIT_TIME=" + buildCommitTime);
+			for (Map.Entry<String, String> env : System.getenv().entrySet()) {
+				if (env.getKey().startsWith("TC_PIN_")) {
+					scripts.addCommand("export " + env.getKey() + "=" + env.getValue());
+				}
 			}
-			scripts.addCommand("run_git_update -f " + context.getTestCaseRoot() + " -b " + context.getTestCaseBranch());
+			scripts.addCommand("run_git_update -f " + context.getTestCaseRoot() + " -b " + context.getTestCaseBranch() + " 2>&1");
 		}
 		scripts.addCommand("cd ${CTP_HOME}/isolation/ctltool");
 		scripts.addCommand("chmod u+x *.sh");
@@ -101,7 +103,7 @@ public class TestCaseGithub {
 			result = ssh.execute(scripts);
 			if (needUpdateScenario) {
 				// run_git_update prints this line only after the checkout succeeds; an old CTP never prints it
-				isSucc = result != null && result.indexOf("TC pin time:") != -1;
+				isSucc = result != null && result.indexOf("[checkout] ") != -1;
 			} else if (!com.navercorp.cubridqa.common.CommonUtils.isEmpty(result) && result.indexOf("ERROR") != -1) {
 				isSucc = false;
 			}

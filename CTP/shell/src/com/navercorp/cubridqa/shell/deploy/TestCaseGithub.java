@@ -31,6 +31,7 @@ import com.navercorp.cubridqa.shell.common.SSHConnect;
 import com.navercorp.cubridqa.shell.common.ShellScriptInput;
 import com.navercorp.cubridqa.shell.main.Context;
 import com.navercorp.cubridqa.shell.main.ShellHelper;
+import java.util.Map;
 
 public class TestCaseGithub {
 
@@ -90,18 +91,19 @@ public class TestCaseGithub {
 		cleanProcess();
 		if (context.needCleanTestCase()) {
 			ShellScriptInput scripts = new ShellScriptInput();
-			// the run_git_update of the Worker's CTP applies BUILD_COMMIT_TIME, so the CTP goes first
+			// the run_git_update of the Worker's CTP applies the TC pin, so the CTP goes first
 			DeployOneNode.addUpgradeCtpCommands(context, scripts);
-			String buildCommitTime = System.getenv("BUILD_COMMIT_TIME");
-			if (!CommonUtils.isEmpty(buildCommitTime)) {
-				scripts.addCommand("export BUILD_COMMIT_TIME=" + buildCommitTime);
+			for (Map.Entry<String, String> env : System.getenv().entrySet()) {
+				if (env.getKey().startsWith("TC_PIN_")) {
+					scripts.addCommand("export " + env.getKey() + "=" + env.getValue());
+				}
 			}
 			scripts.addCommand("run_git_update -f " + context.getTestCaseRoot() + " -b " + context.getTestCaseBranch() + "  2>&1");
 			String result;
 			try {
 				result = ssh.execute(scripts);
 				// run_git_update prints this line only after the checkout succeeds; an old CTP never prints it
-				if (result == null || result.indexOf("TC pin time:") == -1) {
+				if (result == null || result.indexOf("[checkout] ") == -1) {
 					isSucc = false;
 				}
 				System.out.println("Test cases updated results on " + ssh.toString() + ":\n" + result);

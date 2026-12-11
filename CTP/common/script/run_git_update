@@ -73,13 +73,10 @@ while getopts "f:b:t:h:" opt; do
          ;;
       esac
 done
-# init.sh sets lookup_failed when it cannot get the engine commit time
-[ "$BUILD_COMMIT_TIME" == "lookup_failed" ] && echo "ERROR: engine commit time lookup failed: the consumer log has the reason" && exit 1
 
 [ ! -d "$local_git_source_home" ] && echo "ERROR: test case directory not found: $local_git_source_home" && exit 1
 [ -z "$branch_name" ] && echo "ERROR: no branch name (-b)" && exit 1
 [ ! -f ${CTP_HOME}/conf/common.conf ] && echo "ERROR: file not found: ${CTP_HOME}/conf/common.conf" && exit 1
-[ -n "$BUILD_COMMIT_TIME" ] && ! [[ "$BUILD_COMMIT_TIME" =~ ^[0-9]+$ ]] && echo "ERROR: BUILD_COMMIT_TIME is not epoch seconds: $BUILD_COMMIT_TIME" && exit 1
 
 gitUser=`ini ${CTP_HOME}/conf/common.conf 'git_user'|tr -d '\r'`
 gitPwd=`ini ${CTP_HOME}/conf/common.conf 'git_pwd'|tr -d '\r'`
@@ -90,6 +87,25 @@ git config --global user.name "${gitUser}"
 git config --global user.email "$gitMail"
 
 cd $local_git_source_home
+repo=`git config --get remote.origin.url`
+repo=${repo%/}
+repo=${repo%.git}
+repo=${repo##*/}
+
+# init.sh reads the TC pin table of a store_01 develop build once per message
+if [ -n "$TC_PIN_BRANCH" ] && [ "$branch_name" == "$TC_PIN_BRANCH" ]; then
+    [ -n "$TC_PIN_ERROR" ] && echo "ERROR: no TC pin for this build: the consumer log has the reason" && exit 1
+    pin_var=TC_PIN_`echo $repo | tr 'a-z-' 'A-Z_'`
+    [ -z "${!pin_var}" ] && echo "ERROR: the TC pin has no $repo commit" && exit 1
+    # the origin of a test case clone holds no account, and the account must not be written into it
+    auth=()
+    [ -n "$gitUser" ] && auth=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.https://${gitUser}:${gitPwd}@github.com/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/)
+    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -b $branch_name -s ${!pin_var} -p "$TC_PIN_ENGINE $TC_PIN_STATE"
+    rc=$?
+    cd $curDir
+    exit $rc
+fi
+
 originalUrl=`git remote -v|egrep "^origin[[:blank:]]" |awk '{print $2}'|head -n 1|tr -d ' '`
 urlSuffer=${originalUrl#*github.com}
 urlWithAuthen="https://${gitUser}:${gitPwd}@github.com${urlSuffer}"
@@ -138,10 +154,6 @@ do
 done
 
 start_point=auto_update_url/$branch_name
-if [ -n "$BUILD_COMMIT_TIME" ]; then
-    start_point=`git rev-list -n 1 --first-parent --before="@$BUILD_COMMIT_TIME +0000" auto_update_url/$branch_name`
-    [ -z "$start_point" ] && quit_update "no commit of $branch_name before BUILD_COMMIT_TIME=$BUILD_COMMIT_TIME"
-fi
 
 echo Begin to check out test cases:
 echo git checkout -f -B $local_branch_name $start_point
@@ -168,12 +180,8 @@ done
 
 rm -f checkout.log >/dev/null 2>&1
 
-# shell and isolation TestCaseGithub take the "TC pin time:" line as the sign of success
-if [ -n "$BUILD_COMMIT_TIME" ]; then
-    echo "TC pin time: `TZ=Asia/Seoul date -d @$BUILD_COMMIT_TIME '+%F %T %Z'` -> `git rev-parse --short HEAD`"
-else
-    echo "TC pin time: none -> branch tip `git rev-parse --short HEAD`"
-fi
+# shell and isolation TestCaseGithub take the [checkout] line as the sign of success
+echo "[checkout] $repo @ $branch_name -> `git rev-parse HEAD`"
 
 git branch | grep  temp_branch | xargs -i git branch -D {}
 

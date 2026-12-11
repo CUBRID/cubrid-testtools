@@ -38,14 +38,15 @@ start_consumer.sh (every consumer of the original queue)
   `MKEY_RERUN_CASE_COUNT`. The producer makes the token when it claims the request; qaresu keeps only
   its SHA-256 and the `msg_sended` copy has it masked. The consumer passes it to QAHome on curl's stdin,
   never on a command line.
-* Testcases: `run_git_update` takes what the original run took (CUBRIDQA-1667): a develop build's testcases
-  as of its engine commit time (`BUILD_COMMIT_TIME`, also passed to the shell / isolation test nodes),
-  other builds the branch head. A develop run from before that change (2026-10-23) took the branch head of its
-  day; its rerun is pinned all the same. When `init.sh` cannot read that time on GitHub, the rerun ends at once
-  with an error. The case log names the source (`Testcases from`), and a missing case reads
-  `case not found at develop as of the build (<commit>)`.
+* Testcases: `run_git_update` takes them the way the original run did (CUBRIDQA-1740): a store_01
+  develop build takes the commits of its row in the TC pin table, which `init.sh` reads once per message
+  (`TC_PIN_*`, also passed to the shell / isolation test nodes); other builds take the branch head. A row still
+  moves while it is the top `follow` row, so when the original run read it then, a rerun can take TC fixes
+  merged after the original run. A build the table holds no row for (one from before the table) ends with an
+  error after 10 minutes. The case log names the source (`Testcases from`), and a missing case reads
+  `case not found at develop at the build's TC pin (<commit>)`.
 * A pull request rerun (`MKEY_RERUN_TC_REF=refs/pull/<n>/head`, `MKEY_RERUN_TC_SHA`) updates the checkout
-  as above, then fetches the pull request's head from the testcase repository through a temporary remote made
+  as above (the build pin does not apply), then fetches the pull request's head from the testcase repository through a temporary remote made
   the way `run_git_update` makes `auto_update_url` (the checkout's origin with `conf/common.conf`'s
   `git_user` / `git_pwd`, so a fork's branch needs no other access; removed right after, the URL never
   printed) and checks out `MKEY_RERUN_TC_SHA` on the local branch `rerun_tc_pr`; the next `run_git_update`
@@ -83,8 +84,8 @@ start_consumer.sh (every consumer of the original queue)
   installs the pair (`run_cubrid_install -s` / `-d`) and checks that `cubrid_rel` shows the server build, takes
   the same template (`sql_template_for_<BUILD_SCENARIOS>.conf`, `sql_template.conf` or `MKEY_CONFIG` by the same
   rules), the category's exclude list and patch from `cubrid-testcases/<scenario>/config/
-  daily_regression_test_exclude_list_compatibility` on this build's branch as of the build, and the testcases of
-  this build's branch as of the build (`_D`) or of the server's release branch at its head (`_S64`,
+  daily_regression_test_exclude_list_compatibility` on this build's branch at the build's TC pin, and the testcases of
+  this build's branch at the build's TC pin (`_D`) or of the server's release branch at its head (`_S64`,
   `COMPAT_BUILD_SCENARIO_BRANCH_GIT`). The patch is applied to the checkout as the regular run applies it (the next
   `run_git_update` resets it; the patch and the list are kept in the batch's `setup/` logs), a case of the
   exclude list is an ERROR with the list's name, and the requested cases run as in the sql family with the compat
@@ -94,8 +95,8 @@ start_consumer.sh (every consumer of the original queue)
   categories, `compat_cci_D64` the `_S64` ones). The runner does what `run_compat_cci.sh` does on its node: installs
   the pair there (`run_cubrid_install -s` / `-d`), checks the server build and that `lib/libcascci.so` points at the
   driver copied under `cci/driver`, takes the category's exclude list from `cubrid-testcases-private/interface/CCI/
-  shell/config/daily_regression_test_exclude_list_compatibility` on this build's branch as of the build, and the
-  testcases of `interface/CCI/shell/_20_cci` on this build's branch as of the build (`_D64`) or on the server's
+  shell/config/daily_regression_test_exclude_list_compatibility` on this build's branch at the build's TC pin, and the
+  testcases of `interface/CCI/shell/_20_cci` on this build's branch at the build's TC pin (`_D64`) or on the server's
   release branch at its head (`_S64`). The requested cases then run through the shell runner on that host
   (`test_category` = the compat category, `cubrid_download_url` empty since the pair is installed; a template with
   test envs is refused). A case the exclude list names (by the harness's rule: an entry contained in the case's
