@@ -141,7 +141,9 @@ function rerun_compat_cci() {
     RERUN_SHELL_LOCAL_INSTALL=Y
     RERUN_SHELL_HOW_NOTE="Compat run ${cat}: server ${server}, CCI driver of ${driver}, testcases of ${RERUN_BRANCH}, as the regular compat run takes them."
 
-    # STEP 4: the shell runner's run on this host
+    # STEP 4: the shell runner's run on this host; cubrid.conf is read by the server, so its build decides
+    # which parameters strip_unsupported_conf_params keeps
+    RERUN_SHELL_SERVER_BUILD_ID=$server
     rerun_shell_run
 }
 
