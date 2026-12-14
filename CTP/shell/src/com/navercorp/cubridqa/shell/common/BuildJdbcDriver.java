@@ -47,6 +47,7 @@ public class BuildJdbcDriver {
     // Shared by all envs of one task: this class is loaded by the task's class loader (the
     // ha_repl/cdc_repl jar's Class-Path), not by the CTP JVM's, and a task tests one build.
     private static volatile Driver driver;
+    private static File driverJar;
     private static final AtomicInteger attempts = new AtomicInteger();
     private static final ReentrantLock fetchLock = new ReentrantLock();
     private static final int FETCH_WAIT_SECONDS = 60;
@@ -54,13 +55,25 @@ public class BuildJdbcDriver {
     public static Connection connect(SSHConnect ssh, String url, String user, String password)
             throws SQLException {
         Driver d = get(ssh);
-        if (d == null) {
-            return DriverManager.getConnection(url, user, password);
+        if (d != null) {
+            Properties props = new Properties();
+            props.put("user", user);
+            props.put("password", password);
+            try {
+                return d.connect(url, props);
+            } catch (LinkageError e) {
+                // A class of the build's jar can fail to link only on first use: drop the driver so
+                // the next connection fetches again, and use the bundled one for this connection.
+                synchronized (BuildJdbcDriver.class) {
+                    if (driver == d) {
+                        driver = null;
+                        driverJar.delete();
+                    }
+                }
+                System.out.println("Use CTP's bundled JDBC driver (build driver failed): " + e);
+            }
         }
-        Properties props = new Properties();
-        props.put("user", user);
-        props.put("password", password);
-        return d.connect(url, props);
+        return DriverManager.getConnection(url, user, password);
     }
 
     // One env fetches while the others wait; a stalled fetch holds them up for at most
@@ -124,6 +137,7 @@ public class BuildJdbcDriver {
                     (Driver)
                             Class.forName("cubrid.jdbc.driver.CUBRIDDriver", true, loader)
                                     .newInstance();
+            driverJar = jar;
             System.out.println("JDBC driver of the build under test: " + source);
         } catch (Exception | LinkageError e) {
             jar.delete();
