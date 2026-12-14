@@ -26,9 +26,11 @@
 package com.navercorp.cubridqa.shell.common;
 
 import com.jcraft.jsch.ChannelExec;
+import com.jcraft.jsch.ChannelSftp;
 import com.jcraft.jsch.JSch;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
+import com.navercorp.cubridqa.common.SFTP;
 import com.navercorp.cubridqa.shell.service.ShellService;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -382,6 +384,14 @@ public class SSHConnect {
         }
         System.out.println("fail to connect and wait to start");
         wait(scripts, kw);
+    }
+
+    public SFTP createSFTP() throws JSchException {
+        if (!SERVICE_TYPE_SSH.equals(serviceProtocol)) {
+            throw new JSchException("no SSH session (" + serviceProtocol + ")");
+        }
+        if (session == null || !session.isConnected()) reconnect();
+        return new SFTP((ChannelSftp) session.openChannel("sftp"));
     }
 
     public void close() {
