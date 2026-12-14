@@ -88,6 +88,9 @@ function run_ha_repl()
    ini.sh -u "coverage_controller_result=$coverage_controller_target_dir" $ha_repl_fm_test_conf 
    if [ "$BUILD_TYPE" == "coverage" ];then
    		ini.sh -u "feedback_type=file" $ha_repl_fm_test_conf
+   		# A coverage run reads no pass/fail result, and its sources already take disk space:
+   		# do not keep the dumps of the passed cases.
+   		ini.sh -u "testcase_remove_passed_dump_yn=yes" $ha_repl_fm_test_conf
    fi 
    ini.sh -u "cubrid_download_url=$url" $ha_repl_fm_test_conf
    ini.sh -u "test_continue_yn=false" $ha_repl_fm_test_conf

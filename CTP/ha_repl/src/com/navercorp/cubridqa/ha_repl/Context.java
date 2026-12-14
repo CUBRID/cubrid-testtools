@@ -184,6 +184,15 @@ public class Context {
 		return getProperty(ConfigParameterConstants.ENABLE_SAVE_LOG_ONCE_FAIL_YES_OR_NO, "false").toUpperCase().trim().equals("TRUE");
 	}
 
+	/**
+	 * Whether to remove the master/slave dump files of a test case once it has passed. They are
+	 * only needed to analyze a failure, but kept for every case they fill the controller's disk
+	 * during a full run. Default: false (keep them).
+	 */
+	public boolean isRemovePassedDump() {
+		return CommonUtils.convertBoolean(getProperty(ConfigParameterConstants.TESTCASE_REMOVE_PASSED_DUMP_YES_OR_NO, "false"));
+	}
+
 	public void setLogDir(String category) {
 		this.rootLogDir = Constants.ENV_CTP_HOME + "/result/" + category;
 		this.currentLogDir = this.rootLogDir + "/current_runtime_logs";
