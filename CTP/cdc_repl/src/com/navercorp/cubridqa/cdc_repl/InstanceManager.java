@@ -260,7 +260,7 @@ public class InstanceManager {
     // The build may refuse CTP's bundled driver (PROTOCOL_V13): load its own driver from the host
     // in an isolated class loader, and keep the bundled one if that fails.
     private Driver getBuildDriver(SSHConnect ssh) {
-        if (buildDriver != null || buildDriverAttempts >= 3 || ssh == null) {
+        if (buildDriver != null || ssh == null) {
             return buildDriver;
         }
         buildDriverAttempts++;
