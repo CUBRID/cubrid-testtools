@@ -28,17 +28,23 @@ package com.navercorp.cubridqa.cdc_repl;
 import com.navercorp.cubridqa.cdc_repl.common.Constants;
 import com.navercorp.cubridqa.common.CommonUtils;
 import com.navercorp.cubridqa.common.ConfigParameterConstants;
+import com.navercorp.cubridqa.common.SFTP;
 import com.navercorp.cubridqa.shell.common.GeneralScriptInput;
 import com.navercorp.cubridqa.shell.common.SSHConnect;
 import cubrid.jdbc.driver.CUBRIDConnection;
+import java.io.File;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.sql.Connection;
+import java.sql.Driver;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.Iterator;
+import java.util.Properties;
 import java.util.Set;
 
 public class InstanceManager {
@@ -48,6 +54,8 @@ public class InstanceManager {
     private String currEnvId;
     private Context context;
     private String testDb;
+    private Driver buildDriver;
+    private int buildDriverAttempts;
 
     public InstanceManager(Context context, String currEnvId) throws Exception {
         this.currEnvId = currEnvId;
@@ -239,8 +247,46 @@ public class InstanceManager {
                     hostId + "." + ConfigParameterConstants.ROLE_BROKER_AVAILABLE_PORT, port);
         }
         String url = "jdbc:cubrid:" + host + ":" + port + ":" + getTestDb() + ":::";
-        Connection conn = DriverManager.getConnection(url, "dba", "");
-        return conn;
+        Driver driver = getBuildDriver(ssh);
+        if (driver == null) {
+            return DriverManager.getConnection(url, "dba", "");
+        }
+        Properties props = new Properties();
+        props.put("user", "dba");
+        props.put("password", "");
+        return driver.connect(url, props);
+    }
+
+    // The build may refuse CTP's bundled driver (PROTOCOL_V13): load its own driver from the host
+    // in an isolated class loader, and keep the bundled one if that fails.
+    private Driver getBuildDriver(SSHConnect ssh) {
+        if (buildDriver != null || buildDriverAttempts >= 3 || ssh == null) {
+            return buildDriver;
+        }
+        buildDriverAttempts++;
+        SFTP sftp = null;
+        try {
+            String remoteJar =
+                    ssh.execute(new GeneralScriptInput("echo $CUBRID/jdbc/cubrid_jdbc.jar")).trim();
+            File localJar = File.createTempFile("cubrid_jdbc_", ".jar");
+            localJar.deleteOnExit();
+            sftp = ssh.createSFTP();
+            sftp.download(remoteJar, localJar.getAbsolutePath());
+            ClassLoader platform = ClassLoader.getSystemClassLoader().getParent();
+            URLClassLoader loader =
+                    new URLClassLoader(new URL[] {localJar.toURI().toURL()}, platform);
+            buildDriver =
+                    (Driver)
+                            Class.forName("cubrid.jdbc.driver.CUBRIDDriver", true, loader)
+                                    .newInstance();
+            System.out.println("JDBC driver of the build under test: " + remoteJar);
+        } catch (Exception | LinkageError e) {
+            System.out.println(
+                    "Use CTP's bundled JDBC driver (attempt " + buildDriverAttempts + "): " + e);
+        } finally {
+            if (sftp != null) sftp.close();
+        }
+        return buildDriver;
     }
 
     public void close() {
