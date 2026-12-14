@@ -699,11 +699,19 @@ public class CommonUtils {
     }
 
     public static void cleanFilesByDirectory(String dir) {
+        cleanFilesByDirectory(dir, null);
+    }
+
+    public static void cleanFilesByDirectory(String dir, String keepFileName) {
         if (isEmpty(dir)) return;
 
         File[] subList = new File(dir).listFiles();
+        if (subList == null) {
+            // the directory does not exist (yet)
+            return;
+        }
         for (File file : subList) {
-            if (file.isFile()) file.delete();
+            if (file.isFile() && !file.getName().equals(keepFileName)) file.delete();
         }
     }
 

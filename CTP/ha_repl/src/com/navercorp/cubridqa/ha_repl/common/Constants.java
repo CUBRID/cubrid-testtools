@@ -46,6 +46,7 @@ public class Constants {
             "cat $CUBRID/conf/cubrid_broker.conf| grep '^SERVICE\\|^BROKER_PORT' |grep -A1 'ON' |grep 'BROKER_PORT'|tail -n 1|awk -F '=' '{print $NF}'|tr -d '[[:space:]]'";
 
     public static final int HA_SYNC_DETECT_TIMEOUT_IN_MS_DEFAULT = 600 * 1000;
+    public static final int TESTCASE_TIMEOUT_IN_SECS_DEFAULT = 7200;
 
     public static final int HA_SYNC_FAILURE_RESOLVE_MODE_STOP = 1;
     public static final int HA_SYNC_FAILURE_RESOLVE_MODE_CONTINUE = 2;
