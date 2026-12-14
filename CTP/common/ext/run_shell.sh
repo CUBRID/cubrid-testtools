@@ -59,6 +59,7 @@ function run_shell()
    fi
 
    cp -f ${shell_config_template} ${shell_fm_test_conf}
+   bash ${CTP_HOME}/common/script/strip_unsupported_conf_params ${shell_fm_test_conf}
    branch=$BUILD_SCENARIO_BRANCH_GIT
    category=$BUILD_SCENARIOS
    # Disk checking

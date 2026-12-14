@@ -139,6 +139,11 @@ struct tran
   char *sql_list[1000];
   int sql_count;
   bool has_serial;
+
+  /* SERIAL_NEXT_VALUE items whose apply is not decided yet (see resolve_pending_serial ()) */
+  int pending_serial_sql_idx[100];
+  uint64_t pending_serial_classoid[100];
+  int pending_serial_count;
 };
 
 typedef struct tran_table_global TRAN_TABLE_GLOBAL;
@@ -147,6 +152,8 @@ struct tran_table_global
   TRAN tran_table[10000];
   int tran_count;
 };
+
+TRAN *find_tran (int tran_id);
 
 HELPER_GLOBAL helper_Gl;
 CLASS_INFO_GLOBAL class_info_Gl;
@@ -2090,6 +2097,7 @@ find_or_alloc_tran (int tran_id)
       tran->tran_id = tran_id;
       tran->sql_count = 0;
       tran->has_serial = false;
+      tran->pending_serial_count = 0;
       tran_table_Gl.tran_count++;
     }
 
@@ -2164,6 +2172,87 @@ error:
   return YES_ERROR;
 }
 
+int
+is_serial_next_value_item (CUBRID_DATA_ITEM * data_item)
+{
+  const char *prefix = "SELECT SERIAL_NEXT_VALUE";
+
+  return data_item->ddl.object_type == 2 && data_item->ddl.statement_length >= (int) strlen (prefix)
+    && strncmp (data_item->ddl.statement, prefix, strlen (prefix)) == 0;
+}
+
+/*
+ * The SERIAL_NEXT_VALUE item which has just been registered to the transaction is kept pending
+ * until the next DML of the same class in the transaction arrives.
+ * If too many items are pending, the item is not kept pending and is applied as before.
+ */
+void
+register_pending_serial (int tran_id, uint64_t classoid)
+{
+  TRAN *tran;
+
+  tran = find_tran (tran_id);
+  if (tran == NULL || tran->sql_count == 0 || tran->pending_serial_count == 100)
+    {
+      return;
+    }
+
+  tran->pending_serial_sql_idx[tran->pending_serial_count] = tran->sql_count - 1;
+  tran->pending_serial_classoid[tran->pending_serial_count] = classoid;
+  tran->pending_serial_count++;
+}
+
+/*
+ * CDC gives the serial increase of an AUTO_INCREMENT column as a SERIAL_NEXT_VALUE item just before the INSERT
+ * that uses it. If that INSERT is a trigger DML which is not applied (ignore_trigger_dml), the trigger fired
+ * on the target DB increases the serial by itself, so applying the item too makes the serial increase twice.
+ * In that case the item is removed from the transaction. Otherwise it is applied as before.
+ * An item whose classoid is not given (e.g. INSERT processed on the client side, such as INSERT into a class
+ * which has a trigger) never matches a DML, so it is always applied.
+ */
+void
+resolve_pending_serial (int tran_id, uint64_t classoid, int dml_type)
+{
+  TRAN *tran;
+  int i, sql_idx;
+
+  tran = find_tran (tran_id);
+  if (tran == NULL)
+    {
+      return;
+    }
+
+  for (i = 0; i < tran->pending_serial_count; i++)
+    {
+      if (tran->pending_serial_classoid[i] != classoid)
+	{
+	  continue;
+	}
+
+      sql_idx = tran->pending_serial_sql_idx[i];
+
+      if (helper_Gl.ignore_trigger_dml && is_trigger_dml (dml_type) && tran->sql_list[sql_idx] != NULL)
+	{
+	  if (helper_Gl.disable_print_sql != 1)
+	    {
+	      printf ("=====================================================================================\n");
+	      printf ("[SKIP SERIAL] serial of trigger DML is increased by the trigger on the target DB\n");
+	      printf ("transaction_id: %d\n", tran_id);
+	      printf ("sql: %s\n", tran->sql_list[sql_idx]);
+	      printf ("=====================================================================================\n\n");
+	    }
+
+	  free (tran->sql_list[sql_idx]);
+	  tran->sql_list[sql_idx] = NULL;
+	}
+
+      tran->pending_serial_sql_idx[i] = tran->pending_serial_sql_idx[tran->pending_serial_count - 1];
+      tran->pending_serial_classoid[i] = tran->pending_serial_classoid[tran->pending_serial_count - 1];
+      tran->pending_serial_count--;
+      i--;
+    }
+}
+
 TRAN *
 find_tran (int tran_id)
 {
@@ -2199,6 +2288,12 @@ print_sql_list_in_tran (int tran_id)
 
   for (i = 0; i < tran->sql_count; i++)
     {
+      if (tran->sql_list[i] == NULL)
+	{
+	  /* skipped serial */
+	  continue;
+	}
+
       printf ("[sql-%d] %s\n", i + 1, tran->sql_list[i]);
     }
 
@@ -2275,6 +2370,12 @@ apply_target_db (int tran_id)
 #if 0
       printf ("tran->sql_list[%d]: %s\n", i, tran->sql_list[i]);
 #endif
+
+      if (tran->sql_list[i] == NULL)
+	{
+	  /* skipped serial */
+	  continue;
+	}
 
       req_handle = cci_prepare_and_execute (conn_handle, tran->sql_list[i], 0, &exec_retval, &err_buf);
       if (req_handle < 0)
@@ -2365,9 +2466,17 @@ convert_log_item_to_sql (CUBRID_LOG_ITEM * log_item)
 	  PRINT_ERRMSG_GOTO_ERR (error_code);
 	}
 
+      if (is_serial_next_value_item (&log_item->data_item))
+	{
+	  register_pending_serial (log_item->transaction_id, log_item->data_item.ddl.classoid);
+	}
+
       break;
 
     case 1:
+      resolve_pending_serial (log_item->transaction_id, log_item->data_item.dml.classoid,
+			      log_item->data_item.dml.dml_type);
+
       if (helper_Gl.ignore_trigger_dml && is_trigger_dml (log_item->data_item.dml.dml_type))
 	{
 	  /* Nothing to do */
