@@ -31,6 +31,7 @@ import com.navercorp.cubridqa.ha_repl.common.Constants;
 import com.navercorp.cubridqa.ha_repl.dispatch.Dispatch;
 import com.navercorp.cubridqa.shell.common.GeneralScriptInput;
 import com.navercorp.cubridqa.shell.common.SSHConnect;
+import com.navercorp.cubridqa.shell.common.SSHTimeoutException;
 import com.navercorp.cubridqa.shell.common.SyncException;
 import java.io.File;
 import java.sql.Connection;
@@ -1405,6 +1406,15 @@ public class Test {
             try {
                 mlog.println("Begin to check whether database is dirty ... try " + loop);
                 return __isDatabaseDirty();
+            } catch (SSHTimeoutException e) {
+                // a command that hung until the timeout hangs again in the next try, and each try
+                // waits as long as a test case may run: do not try again. The rebuild ends the
+                // processes of the database first.
+                mlog.println(
+                        "timed out when check whether database is dirty: "
+                                + e.getMessage()
+                                + ". Take it as dirty.");
+                return true;
             } catch (Exception e) {
                 mlog.println("got error when check whether database is dirty: " + e.getMessage());
             }
