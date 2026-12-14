@@ -117,7 +117,8 @@ depth="--depth 1"
 git rev-parse -q --verify HEAD >/dev/null && [ ! -f "$(git rev-parse --git-dir)/shallow" ] && depth=
 
 i=1
-until git fetch -q --no-tags $depth origin "$ref"; do
+# git over https has no stall limit, and the regression calls this through run_git_update with no limit of its own
+until timeout 600 git fetch -q --no-tags $depth origin "$ref"; do
     [ $i -lt 5 ] || fail "fetch of $repo ($chosen) failed 5 times"
     echo "[warn] fetch of $repo ($chosen) attempt $i/5 failed; retrying in $((i * 10))s" >&2
     sleep $((i * 10))
