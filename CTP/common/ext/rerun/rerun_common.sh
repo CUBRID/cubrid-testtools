@@ -37,8 +37,8 @@
 #     write conf/*_runtime.conf (the daily continue mode reuses them): rerun confs live in RERUN_WORK;
 #   - update the testcase checkout of BUILD_SCENARIO_BRANCH_GIT under a timeout with run_git_update, the way the
 #     original run did: a store_01 develop build takes the TC pin init.sh read (TC_PIN_*, CUBRIDQA-1740),
-#     other builds take the branch head. A pull request rerun
-#     (MKEY_RERUN_TC_REF) then checks out the pull request's commit QAHome pinned (MKEY_RERUN_TC_SHA) instead.
+#     other builds take the branch head. A pull request rerun (MKEY_RERUN_TC_REF) then checks out the pull
+#     request's commit QAHome pinned (MKEY_RERUN_TC_SHA) instead.
 #     A fix rerun (MKEY_RERUN_FIX=Y) checks out MKEY_RERUN_TC_SHA (on MKEY_RERUN_TC_REF when the fix was made on a
 #     pull request) and commits the fix's files (run_rerun.sh fetched them, RERUN_FIX_FILES) over it on RERUN_FIX_BRANCH.
 #     Verify the branch before trusting the commit; run_git_update gives up after 3 failed fetches or checkouts

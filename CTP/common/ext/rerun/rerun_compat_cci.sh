@@ -33,10 +33,11 @@
 #   2. run_cubrid_install -s url com_url (_D64) or -d url com_url (_S64) on this host; cubrid_rel must show the server
 #      build, and lib/libcascci.so must point at the driver copy util_compat_test.sh puts under cci/driver;
 #   3. the category's exclude list (get_best_version_for_exclude_file's choice) from cubrid-testcases-private/
-#      interface/CCI/shell/config/daily_regression_test_exclude_list_compatibility on BUILD_SCENARIO_BRANCH_GIT, as
-#      of the build like the regular run; a requested case it names is an ERROR (the harness's own matching rule);
-#   4. the testcases of $HOME/cubrid-testcases-private/interface/CCI/shell/_20_cci on BUILD_SCENARIO_BRANCH_GIT as of
-#      the build (_D64), or on COMPAT_BUILD_SCENARIO_BRANCH_GIT at its head (_S64), as the regular run;
+#      interface/CCI/shell/config/daily_regression_test_exclude_list_compatibility on BUILD_SCENARIO_BRANCH_GIT,
+#      checked out as the regular run does (the TC pin or the branch head); a requested case it names is an ERROR
+#      (the harness's own matching rule);
+#   4. the testcases of $HOME/cubrid-testcases-private/interface/CCI/shell/_20_cci on BUILD_SCENARIO_BRANCH_GIT the
+#      same way (_D64), or on COMPAT_BUILD_SCENARIO_BRANCH_GIT at its head (_S64), as the regular run;
 #   5. the shell template with test_category = COMPAT_TEST_CATAGORY and cubrid_download_url empty (the pair is already
 #      installed), the cases run locally: a template with test envs is refused.
 # A server older than 10.0 ran the legacy harness (run_shell_legacy): it is not rerun, nor a pull request rerun.
@@ -106,7 +107,7 @@ function rerun_compat_cci() {
         return 0
     fi
 
-    # STEP 2: the exclude list, from cubrid-testcases-private on this build's branch as of the build
+    # STEP 2: the exclude list, from cubrid-testcases-private checked out as the regular run does
     cfg_dir=$(cd "$HOME/cubrid-testcases-private" 2>/dev/null && pwd)
     if [ -z "$cfg_dir" ]; then
         rerun_error_all "testcase checkout $HOME/cubrid-testcases-private does not exist on ${USER}@$(hostname)"

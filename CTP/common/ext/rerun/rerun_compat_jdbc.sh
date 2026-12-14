@@ -36,8 +36,8 @@
 #      under the regular runner's rules (by scenario, suffix and server version);
 #   4. the category's exclude list and patch (get_best_version_for_exclude_patch_file's choice) from
 #      cubrid-testcases/<scenario>/config/daily_regression_test_exclude_list_compatibility on
-#      BUILD_SCENARIO_BRANCH_GIT, as of the build like the regular run;
-#   5. the testcases: _D on BUILD_SCENARIO_BRANCH_GIT as of the build, _S64 on COMPAT_BUILD_SCENARIO_BRANCH_GIT (the
+#      BUILD_SCENARIO_BRANCH_GIT, checked out as the regular run does (the TC pin or the branch head);
+#   5. the testcases: _D on BUILD_SCENARIO_BRANCH_GIT the same way, _S64 on COMPAT_BUILD_SCENARIO_BRANCH_GIT (the
 #      server's release branch) at its head, as the regular run; the patch is applied to that checkout as the
 #      regular run does (the next run_git_update resets it), and a case of the exclude list is an ERROR;
 #   6. the requested cases only, with test_category = COMPAT_TEST_CATAGORY (rerun_sql.sh's steps 3-6).
@@ -126,7 +126,7 @@ function rerun_compat_jdbc() {
     rerun_on_exit "rm -f '$conf'"
     rerun_secrets_from_conf "$conf"
 
-    # STEP 2: the exclude list and patch, from cubrid-testcases on this build's branch as of the build
+    # STEP 2: the exclude list and patch, from cubrid-testcases checked out as the regular run does
     cfg_dir=$(cd "$HOME/cubrid-testcases" 2>/dev/null && pwd)
     if [ -z "$cfg_dir" ]; then
         rerun_error_all "testcase checkout $HOME/cubrid-testcases (the compat exclude lists) does not exist on ${USER}@$(hostname)"

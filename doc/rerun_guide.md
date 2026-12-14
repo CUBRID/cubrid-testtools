@@ -46,7 +46,7 @@ start_consumer.sh (every consumer of the original queue)
   error after 10 minutes. The case log names the source (`Testcases from`), and a missing case reads
   `case not found at develop at the build's TC pin (<commit>)`.
 * A pull request rerun (`MKEY_RERUN_TC_REF=refs/pull/<n>/head`, `MKEY_RERUN_TC_SHA`) updates the checkout
-  as above (the build pin does not apply), then fetches the pull request's head from the testcase repository through a temporary remote made
+  as above, then fetches the pull request's head from the testcase repository through a temporary remote made
   the way `run_git_update` makes `auto_update_url` (the checkout's origin with `conf/common.conf`'s
   `git_user` / `git_pwd`, so a fork's branch needs no other access; removed right after, the URL never
   printed) and checks out `MKEY_RERUN_TC_SHA` on the local branch `rerun_tc_pr`; the next `run_git_update`
@@ -84,20 +84,22 @@ start_consumer.sh (every consumer of the original queue)
   installs the pair (`run_cubrid_install -s` / `-d`) and checks that `cubrid_rel` shows the server build, takes
   the same template (`sql_template_for_<BUILD_SCENARIOS>.conf`, `sql_template.conf` or `MKEY_CONFIG` by the same
   rules), the category's exclude list and patch from `cubrid-testcases/<scenario>/config/
-  daily_regression_test_exclude_list_compatibility` on this build's branch at the build's TC pin, and the testcases of
-  this build's branch at the build's TC pin (`_D`) or of the server's release branch at its head (`_S64`,
-  `COMPAT_BUILD_SCENARIO_BRANCH_GIT`). The patch is applied to the checkout as the regular run applies it (the next
-  `run_git_update` resets it; the patch and the list are kept in the batch's `setup/` logs), a case of the
-  exclude list is an ERROR with the list's name, and the requested cases run as in the sql family with the compat
-  category as `test_category`. A server older than 10.0 ran the legacy harness (cqt) and is not rerun.
+  daily_regression_test_exclude_list_compatibility` on this build's branch and the testcases of this build's
+  branch (`_D`), both taken as above (the TC pin of a store_01 develop build, other builds the branch head), or
+  the testcases of the server's release branch at its head (`_S64`, `COMPAT_BUILD_SCENARIO_BRANCH_GIT`). The patch
+  is applied to the checkout as the regular run applies it (the next `run_git_update` resets it; the patch and the
+  list are kept in the batch's `setup/` logs), a case of the exclude list is an ERROR with the list's name, and the
+  requested cases run as in the sql family with the compat category as `test_category`. A server older than 10.0
+  ran the legacy harness (cqt) and is not rerun.
 * CCI compat runs (`rerun_compat_cci.sh`): the same pairing with the CCI driver (`_D64` this build's server,
   `_S64` the other build's server), and the same swap of message scenarios (`compat_cci_S64` carries the `_D64`
   categories, `compat_cci_D64` the `_S64` ones). The runner does what `run_compat_cci.sh` does on its node: installs
   the pair there (`run_cubrid_install -s` / `-d`), checks the server build and that `lib/libcascci.so` points at the
   driver copied under `cci/driver`, takes the category's exclude list from `cubrid-testcases-private/interface/CCI/
-  shell/config/daily_regression_test_exclude_list_compatibility` on this build's branch at the build's TC pin, and the
-  testcases of `interface/CCI/shell/_20_cci` on this build's branch at the build's TC pin (`_D64`) or on the server's
-  release branch at its head (`_S64`). The requested cases then run through the shell runner on that host
+  shell/config/daily_regression_test_exclude_list_compatibility` on this build's branch and the testcases of
+  `interface/CCI/shell/_20_cci` on this build's branch (`_D64`), both taken as above (the TC pin of a store_01
+  develop build, other builds the branch head), or the testcases on the server's release branch at its head
+  (`_S64`). The requested cases then run through the shell runner on that host
   (`test_category` = the compat category, `cubrid_download_url` empty since the pair is installed; a template with
   test envs is refused). A case the exclude list names (by the harness's rule: an entry contained in the case's
   path) is an ERROR. A server older than 10.0 and a pull request rerun are refused, as for JDBC.
