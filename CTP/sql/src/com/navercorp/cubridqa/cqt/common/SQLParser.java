@@ -61,7 +61,7 @@ public class SQLParser {
             boolean isCall = false;
             boolean isNewStatement = true;
             boolean isQueryplan = false;
-            boolean isJoingraph = false;    
+            boolean isJoingraph = false;
             boolean isFullplan = false;
 
             LineScanner lineScanner = new LineScanner();
