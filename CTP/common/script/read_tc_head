@@ -34,17 +34,30 @@ Reads the head of the branch in each test case repository of github.com/CUBRID a
 "<name> <value>" form of read_tc_pin,
     state head
     cubrid-testcases 745f03fcae...
-for every repository that has the branch; a repository without it prints no line.
+for every repository that has the branch; a repository without it prints no line. A repository it
+fails to read 3 times prints no line either, and a warning on stderr: only the checkout of that
+repository then fails (run_git_update).
 DAILYQA_GIT_USER and DAILYQA_GIT_PWD, when set, are the account for the private repositories.
 
-Exit status: 0 read, 1 failed
+Exit status: 0, 1 wrong arguments
 USAGE
 }
 
-function fail()
+# read_head <repo>: prints "<repo> <head>" when the branch is there
+function read_head()
 {
-    echo "ERROR: $*" >&2
-    exit 1
+    local repo=$1 heads i=1
+    # git over https has no stall limit by default, and a hung read would hold init.sh and the consumer
+    until heads=$(env "${auth[@]}" timeout 20 git ls-remote --heads "https://github.com/CUBRID/$repo.git" "refs/heads/$branch"); do
+        if [ $i -ge 3 ]; then
+            echo "[warn] reading the head of $branch in $repo failed 3 times; the message gets no $repo commit" >&2
+            return
+        fi
+        echo "[warn] reading the head of $branch in $repo attempt $i/3 failed; retrying in $((i * 5))s" >&2
+        sleep $((i * 5))
+        i=$((i + 1))
+    done
+    awk -v r="refs/heads/$branch" -v n="$repo" '$2 == r { print n, $1 }' <<<"$heads"
 }
 
 branch=
@@ -61,17 +74,11 @@ repos="cubrid-testcases cubrid-testcases-private cubrid-testcases-private-ex"
 auth=(GIT_TERMINAL_PROMPT=0)
 [ -n "$DAILYQA_GIT_USER" ] && auth+=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.https://${DAILYQA_GIT_USER}:${DAILYQA_GIT_PWD}@github.com/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/)
 
+# every message start waits for this, so the three reads run at once
+heads=$(for repo in $repos; do read_head "$repo" & done; wait)
 out="state head"
 for repo in $repos; do
-    i=1
-    # git over https has no stall limit by default, and a hung read would hold init.sh and the consumer
-    until heads=$(env "${auth[@]}" timeout 60 git ls-remote --heads "https://github.com/CUBRID/$repo.git" "refs/heads/$branch"); do
-        [ $i -lt 5 ] || fail "reading the head of $branch in $repo failed 5 times"
-        echo "[warn] reading the head of $branch in $repo attempt $i/5 failed; retrying in $((i * 10))s" >&2
-        sleep $((i * 10))
-        i=$((i + 1))
-    done
-    sha=$(awk -v r="refs/heads/$branch" '$2 == r { print $1 }' <<<"$heads")
+    sha=$(awk -v r="$repo" '$1 == r { print $2 }' <<<"$heads")
     [ -z "$sha" ] || out="$out"$'\n'"$repo $sha"
 done
 echo "$out"

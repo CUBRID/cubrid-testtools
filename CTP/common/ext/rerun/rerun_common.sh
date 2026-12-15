@@ -132,10 +132,10 @@ function rerun_tc_where() {
         echo "the fix's files on ${RERUN_TC_REF:-$RERUN_BRANCH} ${RERUN_TC_SHA:0:7}"
     elif [ -n "$RERUN_TC_REF" ]; then
         echo "pull request #$(echo "$RERUN_TC_REF" | cut -d/ -f3)"
-    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" != head ]; then
-        echo "${RERUN_BRANCH} at the build's TC pin"
-    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] || [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ]; then
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ] || { [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" == head ]; }; then
         echo "${RERUN_BRANCH} at the message's head"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ]; then
+        echo "${RERUN_BRANCH} at the build's TC pin"
     else
         echo "${RERUN_BRANCH} HEAD"
     fi
@@ -147,10 +147,10 @@ function rerun_tc_source() {
         echo "fix files on ${RERUN_TC_REF:-$RERUN_BRANCH} at ${RERUN_TC_SHA}"
     elif [ -n "$RERUN_TC_REF" ]; then
         echo "pull request ${RERUN_TC_REF}"
-    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" != head ]; then
-        echo "the build's TC pin: engine ${TC_PIN_ENGINE} ${TC_PIN_STATE}"
-    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] || [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ]; then
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ] || { [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" == head ]; }; then
         echo "the branch head of the message's TC commits"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ]; then
+        echo "the build's TC pin: engine ${TC_PIN_ENGINE} ${TC_PIN_STATE}"
     else
         echo "branch head"
     fi
@@ -1259,8 +1259,8 @@ function rerun_env_push_file() {
     return 0
 }
 
-# rerun_env_git_update <conf> <envId> <scenario dir, raw> <pin commit or "">: run_git_update on the node
-# (timeout on both sides) with the build's TC_PIN_* as in the original run, then the pull request's
+# rerun_env_git_update <conf> <envId> <scenario dir, raw> <pin commit or "">: upgrade the node's CTP, then
+# run_git_update on the node (timeout on both sides) with the build's TC_PIN_* as in the original run, then the pull request's
 # head for a pull request rerun, optionally pin the checkout to the commit another env got, verify the branch
 # and set RERUN_GIT_COMMIT. Status 1 and RERUN_LAST_ERROR on failure (call it directly, not in $(...)).
 # The node records the update's process group in $W/git.pgid, so the env cleanup can stop a running update.
@@ -1277,6 +1277,17 @@ function rerun_env_git_update() {
 mkdir -p "\$W"
 d=$dir
 if [ ! -d "\$d" ]; then echo "RERUN_ERROR=testcase checkout \$d does not exist"; exit 0; fi
+EOF
+    # the [checkout] line check needs the CTP there to be as new as this one: upgrade it first, as shell
+    # (DeployOneNode.addUpgradeCtpCommands) and isolation do before their test case update. Not this consumer's own.
+    [ "$id" != "local" ] && cat >> "$f" <<EOF
+if [ -n "\$CTP_HOME" ]; then
+    export CTP_BRANCH_NAME=$(printf %q "${CTP_BRANCH_NAME:-master}") CTP_SKIP_UPDATE=$(printf %q "${CTP_SKIP_UPDATE:-1}")
+    (cd "\$CTP_HOME" && chmod u+x ./common/script/upgrade.sh ./bin/ini.sh && timeout -k 30 600 ./common/script/upgrade.sh) > "\$W/ctp_upgrade.log" 2>&1 < /dev/null
+    tail -n 5 "\$W/ctp_upgrade.log"
+fi
+EOF
+    cat >> "$f" <<EOF
 $(env | grep '^TC_PIN_' | sed 's/^/export /')
 timeout -k 60 $RERUN_GIT_TIMEOUT run_git_update -f "\$d" -b "$RERUN_BRANCH" > "\$W/git_update.log" 2>&1 < /dev/null &
 echo \$! > "\$W/git.pgid"
@@ -1291,7 +1302,7 @@ pin="$pin"
 if [ -n "\$pin" ]; then (cd "\$d" && git cat-file -e "\$pin^{commit}" 2>/dev/null && git reset -q --hard "\$pin"); fi
 cd "\$d" && echo "RERUN_BRANCH=\$(git rev-parse --abbrev-ref HEAD)" && echo "RERUN_HEAD=\$(git rev-parse HEAD)"
 EOF
-    out=$(rerun_env_exec "$conf" "$id" "" $((RERUN_GIT_TIMEOUT + 300)) "$f")
+    out=$(rerun_env_exec "$conf" "$id" "" $((RERUN_GIT_TIMEOUT + 900)) "$f")
     echo "$out" > "$RERUN_FAM_WORK/git_update_env_$id.log"
     rerun_save_log "$RERUN_FAM_WORK/git_update_env_$id.log" "setup/git_update_env_$id.log"
     branch=$(echo "$out" | sed -n 's/^RERUN_BRANCH=//p' | tail -1)

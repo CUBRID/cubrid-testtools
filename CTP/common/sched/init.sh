@@ -94,9 +94,9 @@ function exportTcPin() {
     echo "TC commits of BUILD_ID=$BUILD_ID on $TC_PIN_BRANCH:"
     echo "$pin"
     exportTcPinLines "" "$pin"
-    # compat S64 takes its test cases from the branch of the other build's server (run_compat_jdbc.sh, run_compat_cci.sh)
-    [ "${COMPAT_TEST_CATAGORY##*_}" == "S64" ] && [ -n "$COMPAT_BUILD_SCENARIO_BRANCH_GIT" ] \
-        && [ "$COMPAT_BUILD_SCENARIO_BRANCH_GIT" != "$TC_PIN_BRANCH" ] || return 0
+    # compat S64 takes its test cases from the head of the other build's server branch (run_compat_jdbc.sh,
+    # run_compat_cci.sh), also when that branch has the build's name; a QAHome rerun needs these lines then too
+    [ -n "$COMPAT_BUILD_SCENARIO_BRANCH_GIT" ] || return 0
     export TC_PIN_COMPAT_BRANCH=$COMPAT_BUILD_SCENARIO_BRANCH_GIT
     if ! pin=`${CTP_HOME}/common/script/read_tc_head -b "$TC_PIN_COMPAT_BRANCH"`; then
         export TC_PIN_ERROR=1
@@ -117,6 +117,21 @@ function exportTcPinLines() {
         [[ $name =~ ^[A-Z_]+$ ]] && [[ $name != BRANCH ]] && [[ $name != COMPAT_BRANCH ]] && [[ $name != ERROR ]] \
             && [[ $value =~ ^[A-Za-z0-9._:-]+$ ]] && export "TC_PIN_$name=$value"
     done <<<"$2"
+}
+
+# A message sent by hand can carry TC_PIN_ lines, and the workers put TC_PIN_* unquoted into the scripts they run.
+# analyzeMessageInfo splits a line at its spaces, so TC_PIN_* are set again from the lines that pass.
+function dropUnsafeTcPin() {
+    local safe='^TC_PIN_[A-Z_]+:[A-Za-z0-9._:/-]+$' line
+    unset ${!TC_PIN_@}
+    if grep '^TC_PIN_' $result | grep -qvE "$safe"; then
+        grep '^TC_PIN_' $result | grep -vE "$safe" | sed 's/^/[warn] dropped from the message: /'
+        # the run copies the TC_PIN_ lines to its status file, which the continue mode exports
+        sed -i -E "\#^TC_PIN_#{\#$safe#!d}" $result
+    fi
+    for line in `grep -E "$safe" $result`; do
+        export "${line%%:*}=${line#*:}"
+    done
 }
 
 # The CTP of a regression machine comes from grepo (upgrade.sh), and its zip records the commit it was cut from.
@@ -165,9 +180,11 @@ export DAILYQA_SSH_PWD_DEFAULT=`ini.sh conf/common.conf default_ssh_pwd`
 export DAILYQA_SSH_PORT_DEFAULT=`ini.sh conf/common.conf default_ssh_port`
 
 analyzeMessageInfo $1
+dropUnsafeTcPin
 printCtpCheckout
-# the message keeps the first read, a failed one too, so the table is read once per message
-if ! grep -q "^TC_PIN_BRANCH:" $result; then
+# the message keeps the first read, a failed one too, so the table is read once per message.
+# A pull request rerun and a fix rerun check out QAHome's commit instead (rerun_init).
+if ! grep -q "^TC_PIN_BRANCH:" $result && [ -z "$MKEY_RERUN_TC_REF" ] && [ "$MKEY_RERUN_FIX" != "Y" ]; then
     exportTcPin
     [ -n "$TC_PIN_BRANCH" ] && env | grep '^TC_PIN_' | sed 's/=/:/' >> $result
 fi

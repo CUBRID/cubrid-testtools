@@ -37,7 +37,7 @@
 #      checked out as the regular run does (the TC pin or the branch head); a requested case it names is an ERROR
 #      (the harness's own matching rule);
 #   4. the testcases of $HOME/cubrid-testcases-private/interface/CCI/shell/_20_cci on BUILD_SCENARIO_BRANCH_GIT the
-#      same way (_D64), or on COMPAT_BUILD_SCENARIO_BRANCH_GIT at its head (_S64), as the regular run;
+#      same way (_D64), or on COMPAT_BUILD_SCENARIO_BRANCH_GIT at the message's head (_S64), as the regular run;
 #   5. the shell template with test_category = COMPAT_TEST_CATAGORY and cubrid_download_url empty (the pair is already
 #      installed), the cases run locally: a template with test envs is refused.
 # A server older than 10.0 ran the legacy harness (run_shell_legacy): it is not rerun, nor a pull request rerun.
@@ -130,14 +130,14 @@ function rerun_compat_cci() {
         rerun_log "no exclude list for ${cat} in ${list_dir#$cfg_dir/}"
     fi
 
-    # STEP 3: the testcases (_S64: the server's release branch at its head, as the regular run)
+    # STEP 3: the testcases (_S64: the server's release branch at the message's head, as the regular run)
     if [ "$kind" == "S64" ]; then
         RERUN_BRANCH=$COMPAT_BUILD_SCENARIO_BRANCH_GIT
         RERUN_LOCAL_BRANCH=${RERUN_BRANCH//\//_}
         # prepare_tc keeps the "/" of the branch it checks out (TC_PIN_COMPAT_*, init.sh)
         [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ] && RERUN_LOCAL_BRANCH=$RERUN_BRANCH
         RERUN_CHECKOUT_BRANCH=$RERUN_LOCAL_BRANCH
-        rerun_log "testcases of ${RERUN_BRANCH} at its head (the ${server} server's branch, as the regular compat run)"
+        rerun_log "testcases of ${RERUN_BRANCH} at the message's head (the ${server} server's branch, as the regular compat run)"
     fi
     RERUN_SHELL_SCENARIO=$HOME/cubrid-testcases-private/interface/CCI/shell/_20_cci
     RERUN_SHELL_LOCAL_INSTALL=Y

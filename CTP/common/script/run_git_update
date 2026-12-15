@@ -97,18 +97,27 @@ repo=${repo##*/}
 if [ -n "$TC_PIN_BRANCH" ] && { [ "$branch_name" == "$TC_PIN_BRANCH" ] || [ "$branch_name" == "$TC_PIN_COMPAT_BRANCH" ]; }; then
     [ -n "$TC_PIN_ERROR" ] && echo "ERROR: no TC commits for this message: the consumer log has the reason" && exit 1
     pin_name=`echo $repo | tr 'a-z-' 'A-Z_'`
-    pin_mark=(-p "$TC_PIN_ENGINE $TC_PIN_STATE")
-    [ "$TC_PIN_STATE" == head ] && pin_mark=(-t)
-    if [ "$branch_name" != "$TC_PIN_BRANCH" ]; then
+    if [ "$branch_name" == "$TC_PIN_COMPAT_BRANCH" ]; then
+        # compat S64: every checkout of the server's branch, its exclude list and patch too, takes its head
         pin_name=COMPAT_$pin_name
         pin_mark=(-t)
+    elif [ "$TC_PIN_STATE" == head ]; then
+        pin_mark=(-t)
+    elif [[ $TC_PIN_STATE =~ ^(follow|final)$ && $TC_PIN_ENGINE =~ ^[0-9a-f]{40}$ ]]; then
+        pin_mark=(-p "$TC_PIN_ENGINE $TC_PIN_STATE")
+    else
+        # -p only names the row in the [checkout] line, and the commit is still the row's
+        echo "[warn] the TC pin row has engine '$TC_PIN_ENGINE' and state '$TC_PIN_STATE': the [checkout] line names the commit only"
+        pin_mark=()
     fi
     pin_var=TC_PIN_$pin_name
-    [ -z "${!pin_var}" ] && echo "ERROR: the TC commits of this message have no $repo commit on $branch_name" && exit 1
+    [ -z "${!pin_var}" ] && echo "ERROR: the TC commits of this message have no $repo commit on $branch_name: the branch is not there, or reading it failed (consumer log)" && exit 1
     # the origin of a test case clone holds no account, and the account must not be written into it
     auth=()
     [ -n "$gitUser" ] && auth=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.https://${gitUser}:${gitPwd}@github.com/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/)
-    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -b $branch_name -s ${!pin_var} "${pin_mark[@]}"
+    # cleans only the -f directory, as the git clean below does (e.g. sql of ~/cubrid-testcases for ha_repl)
+    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -c "`git rev-parse --show-prefix`" \
+        -b $branch_name -s ${!pin_var} "${pin_mark[@]}"
     rc=$?
     cd $curDir
     exit $rc

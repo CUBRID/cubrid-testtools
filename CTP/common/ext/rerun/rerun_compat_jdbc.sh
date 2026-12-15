@@ -38,7 +38,7 @@
 #      cubrid-testcases/<scenario>/config/daily_regression_test_exclude_list_compatibility on
 #      BUILD_SCENARIO_BRANCH_GIT, checked out as the regular run does (the TC pin or the branch head);
 #   5. the testcases: _D on BUILD_SCENARIO_BRANCH_GIT the same way, _S64 on COMPAT_BUILD_SCENARIO_BRANCH_GIT (the
-#      server's release branch) at its head, as the regular run; the patch is applied to that checkout as the
+#      server's release branch) at the message's head, as the regular run; the patch is applied to that checkout as the
 #      regular run does (the next run_git_update resets it), and a case of the exclude list is an ERROR;
 #   6. the requested cases only, with test_category = COMPAT_TEST_CATAGORY (rerun_sql.sh's steps 3-6).
 # A server older than 10.0 ran the legacy harness (cqt, run_sql_legacy): it is not rerun.
@@ -156,7 +156,7 @@ function rerun_compat_jdbc() {
         rerun_log "no patch for ${cat} in ${list_dir#$cfg_dir/}/patch_files"
     fi
 
-    # STEP 3: the testcases (_S64: the server's release branch at its head, as the regular run)
+    # STEP 3: the testcases (_S64: the server's release branch at the message's head, as the regular run)
     repo_dir=$(cd "${CTP_HOME}/../${repo}" 2>/dev/null && pwd)
     if [ -z "$repo_dir" ]; then
         rerun_error_all "testcase checkout ${CTP_HOME}/../${repo} does not exist on ${USER}@$(hostname)"
@@ -168,7 +168,7 @@ function rerun_compat_jdbc() {
         # prepare_tc keeps the "/" of the branch it checks out (TC_PIN_COMPAT_*, init.sh)
         [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ] && RERUN_LOCAL_BRANCH=$RERUN_BRANCH
         RERUN_CHECKOUT_BRANCH=$RERUN_LOCAL_BRANCH
-        rerun_log "testcases of ${RERUN_BRANCH} at its head (the ${server} server's branch, as the regular compat run)"
+        rerun_log "testcases of ${RERUN_BRANCH} at the message's head (the ${server} server's branch, as the regular compat run)"
     fi
     if [ "$repo_dir" != "$cfg_dir" ] || [ "$kind" == "S64" ]; then
         if ! rerun_git_update_local "$repo_dir"; then

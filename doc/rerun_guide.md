@@ -42,7 +42,8 @@ start_consumer.sh (every consumer of the original queue)
   them once per message in `init.sh` (`TC_PIN_*`, also passed to the shell / isolation test nodes): a
   store_01 develop build takes its row in the TC pin table, every other message the head of its testcase
   branch at that moment (`TC_PIN_STATE:head`; compat S64 also the head of the server's branch,
-  `TC_PIN_COMPAT_*`). It records them in `msg_sended.tc_pin`, and the producer puts them back into the
+  `TC_PIN_COMPAT_*`, which every checkout of that branch takes, also when it has the build's branch name).
+  It records them in `msg_sended.tc_pin`, and the producer puts them back into the
   rerun message (CUBRIDQA-1797), so `init.sh` does not decide them again. A run without a record (one from
   before the record, or before the column exists) decides them again at the rerun: a pin row still moves
   while it is the top `follow` row and a branch head moves with every merge, so such a rerun can take TC
@@ -90,7 +91,8 @@ start_consumer.sh (every consumer of the original queue)
   rules), the category's exclude list and patch from `cubrid-testcases/<scenario>/config/
   daily_regression_test_exclude_list_compatibility` on this build's branch and the testcases of this build's
   branch (`_D`), both taken as above (the TC pin of a store_01 develop build, other builds the branch head), or
-  the testcases of the server's release branch at its head (`_S64`, `COMPAT_BUILD_SCENARIO_BRANCH_GIT`). The patch
+  the testcases of the server's release branch at the message's head (`_S64`, `COMPAT_BUILD_SCENARIO_BRANCH_GIT`;
+  when that is this build's branch, the exclude list and patch take that head too). The patch
   is applied to the checkout as the regular run applies it (the next `run_git_update` resets it; the patch and the
   list are kept in the batch's `setup/` logs), a case of the exclude list is an ERROR with the list's name, and the
   requested cases run as in the sql family with the compat category as `test_category`. A server older than 10.0
@@ -102,8 +104,8 @@ start_consumer.sh (every consumer of the original queue)
   driver copied under `cci/driver`, takes the category's exclude list from `cubrid-testcases-private/interface/CCI/
   shell/config/daily_regression_test_exclude_list_compatibility` on this build's branch and the testcases of
   `interface/CCI/shell/_20_cci` on this build's branch (`_D64`), both taken as above (the TC pin of a store_01
-  develop build, other builds the branch head), or the testcases on the server's release branch at its head
-  (`_S64`). The requested cases then run through the shell runner on that host
+  develop build, other builds the branch head), or the testcases on the server's release branch at the message's
+  head (`_S64`; when that is this build's branch, the exclude list takes that head too). The requested cases then run through the shell runner on that host
   (`test_category` = the compat category, `cubrid_download_url` empty since the pair is installed; a template with
   test envs is refused). A case the exclude list names (by the harness's rule: an entry contained in the case's
   path) is an ERROR. A server older than 10.0 and a pull request rerun are refused, as for JDBC.

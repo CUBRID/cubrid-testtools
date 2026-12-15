@@ -27,13 +27,14 @@
 function usage()
 {
     cat <<USAGE
-Usage: prepare_tc -r <repo> -d <dir> -b <branch> [-e <engine commit> | -s <commit> [-p "<engine commit> <state>" | -t]]
+Usage: prepare_tc -r <repo> -d <dir> [-c <sub dir>] -b <branch> [-e <engine commit> | -s <commit> [-p "<engine commit> <state>" | -t]]
 
 Checks out one test case repository of github.com/CUBRID and prints
     [checkout] <repo> @ <branch, commit, or pin <engine commit> follow|final> -> <40-hex HEAD>
 
   -r  repository name, e.g. cubrid-testcases
   -d  directory to check out into. An existing clone fetches from its own origin.
+  -c  a directory of the clone, relative to -d: the untracked files are removed only under it. Default: the whole clone.
   -b  branch; its tip is taken unless -e or -s picks a commit. The checkout is a local branch of this name.
   -e  the engine commit (7 to 40 hex) under test; -b is its branch. On develop and feature/** the
       commit is the -r column of its row in the TC pin table (branch tc-pin of CUBRID/cubrid, every
@@ -60,10 +61,12 @@ engine=
 sha=
 pin_row=
 tip=
-while getopts "r:d:b:e:s:p:t" opt; do
+clean=
+while getopts "r:d:c:b:e:s:p:t" opt; do
     case $opt in
     r) repo=$OPTARG ;;
     d) dir=$OPTARG ;;
+    c) clean=$OPTARG ;;
     b) branch=$OPTARG ;;
     e) engine=$OPTARG ;;
     s) sha=$OPTARG ;;
@@ -135,7 +138,7 @@ done
 want=$(git rev-parse --verify -q "FETCH_HEAD^{commit}") || fail "$repo has no commit for $chosen after fetch"
 # A branch, not a detached HEAD: convert_to_git_url.sh puts its name in the link to a failed shell case.
 git checkout -q -f -B "$branch" "$want" || fail "checkout of $repo ($chosen) failed"
-git clean -q -df || fail "cleanup of $repo ($chosen) failed"
+git clean -q -df -- "${clean:-.}" || fail "cleanup of $repo ($chosen) failed"
 
 head=$(git rev-parse --verify -q HEAD) || fail "$repo has no valid HEAD after checkout ($chosen)"
 [ "$head" = "${sha:-$want}" ] || fail "$repo is at $head after checkout, not ${sha:-$want} ($chosen)"
