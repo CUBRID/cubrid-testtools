@@ -792,6 +792,10 @@ public class Test {
 
         masterDumpLog.close();
 
+        if (testcasePassed && context.isRemovePassedDump()) {
+            removeDumpFiles(logFilename);
+        }
+
         if (testcasePassed == false) {
 
             if (failResolveMode == Constants.HA_SYNC_FAILURE_RESOLVE_MODE_STOP) {
@@ -857,6 +861,30 @@ public class Test {
         }
 
         return sameData;
+    }
+
+    /**
+     * Remove the dump files of a passed test case (testcase_remove_passed_dump_yn=yes): the master
+     * dump, each slave/replica dump and the temporary diff that CheckDiff left. Call it only after
+     * the dump logs are closed. The dumps of a failed case are never removed here, because
+     * backupTestResults packs them.
+     */
+    private void removeDumpFiles(String logFilename) {
+        ArrayList<String> files = new ArrayList<String>();
+        files.add(logFilename + ".master.dump");
+        Iterator logHashTableIterator = this.logHashTable.entrySet().iterator();
+        while (logHashTableIterator.hasNext()) {
+            Entry entry = (Entry) logHashTableIterator.next();
+            files.add(logFilename + "." + (String) entry.getKey() + ".dump");
+        }
+        files.add(logFilename + ".master.slave1." + context.getDiffMode() + ".temp");
+
+        for (String file : files) {
+            File dumpFile = new File(file);
+            if (dumpFile.exists() && dumpFile.delete() == false) {
+                mlog.println("fail to remove " + file);
+            }
+        }
     }
 
     private boolean verifyResults(String logFilename, boolean backupYn) {
