@@ -165,7 +165,10 @@ public class RerunProducer {
     private static final Pattern TC_PIN_LINE =
             Pattern.compile("(TC_PIN_[A-Z_]+):([A-Za-z0-9._:/-]+)");
 
-    private static final Pattern TC_PIN_STATE = Pattern.compile("follow|final");
+    /** A row of the pin table (follow, final), or the branch head the consumer took (head). */
+    private static final Pattern TC_PIN_STATE = Pattern.compile("follow|final|head");
+
+    private static final String TC_PIN_COMPAT = "TC_PIN_COMPAT_";
     // what run_rerun.sh accepts; a consumer drops any other message without telling QAHome
     private static final Pattern FEEDBACK_URL = Pattern.compile("https?://[A-Za-z0-9._:/-]+");
     private static final Pattern LOG_DIR = Pattern.compile("[A-Za-z0-9._/-]+");
@@ -665,8 +668,8 @@ public class RerunProducer {
 
     /**
      * The TC pin the consumer of the original message recorded in msg_sended ({@link
-     * #TC_PIN_COLUMN}); null when it recorded none (an older run, a build that takes the branch
-     * head) or this qaresu has no such column yet.
+     * #TC_PIN_COLUMN}); null when it recorded none (an older run, a message it does not record) or
+     * this qaresu has no such column yet.
      */
     private static String recordedTcPin(Connection db, Original original) throws SQLException {
         // looked up first: a statement on a missing column would fail inside this batch's work
@@ -698,9 +701,10 @@ public class RerunProducer {
      * The message keys of a recorded TC pin ({@code TC_PIN_<NAME>:<value>} lines, see {@link
      * #TC_PIN_COLUMN}): none when nothing is recorded. A record the rerun cannot take as the
      * original run's testcases is refused: one whose read of the pin table failed ({@code
-     * TC_PIN_ERROR}), or that is not for this message's branch and build, or that lacks a testcase
-     * commit, a 40-digit engine commit or a follow/final state. Reading the table again would test
-     * other testcases than the original run did.
+     * TC_PIN_ERROR}), or that is not for this message's branch, build or compat server branch, or
+     * that lacks a testcase commit or a follow/final/head state. A follow or final row names the
+     * build's engine commit; a head record (a build the table has no row for) names none. Reading
+     * the table again would test other testcases than the original run did.
      */
     static Properties tcPinKeys(String recorded, Properties original) {
         Properties keys = new Properties();
@@ -734,18 +738,50 @@ public class RerunProducer {
                     "The original run could not read its TC pin, so the testcases it took are"
                             + " unknown, and a rerun would test others.");
         }
+        String state = keys.getProperty("TC_PIN_STATE", "");
+        if (!TC_PIN_STATE.matcher(state).matches()) {
+            throw tcPinRefused("has no follow, final or head state");
+        }
         String buildId = original.getProperty(Constants.MSG_BUILD_ID, "");
-        String hash = buildId.substring(buildId.lastIndexOf('-') + 1);
-        String engine = keys.getProperty("TC_PIN_ENGINE", "");
-        if (!TC_SHA.matcher(engine).matches() || hash.length() < 7 || !engine.startsWith(hash)) {
-            throw tcPinRefused("is not for the engine commit of build " + buildId);
+        if (state.equals("head")) {
+            // a build the pin table has no row for: the consumer took each branch head
+            if (keys.containsKey("TC_PIN_ENGINE")) {
+                throw tcPinRefused("is a branch head with an engine commit");
+            }
+        } else {
+            String hash = buildId.substring(buildId.lastIndexOf('-') + 1);
+            String engine = keys.getProperty("TC_PIN_ENGINE", "");
+            if (!TC_SHA.matcher(engine).matches()
+                    || hash.length() < 7
+                    || !engine.startsWith(hash)) {
+                throw tcPinRefused("is not for the engine commit of build " + buildId);
+            }
         }
-        if (!TC_PIN_STATE.matcher(keys.getProperty("TC_PIN_STATE", "")).matches()) {
-            throw tcPinRefused("has no follow or final state");
+        checkTcCommits(keys, "TC_PIN_CUBRID_TESTCASES");
+        // only compat S64 messages name the old server's branch, whose testcases the run took
+        String server = original.getProperty("COMPAT_BUILD_SCENARIO_BRANCH_GIT", "").trim();
+        boolean compat = false;
+        for (String name : keys.stringPropertyNames()) {
+            compat |= name.startsWith(TC_PIN_COMPAT);
         }
+        if (server.length() > 0 || compat) {
+            if (!server.equals(keys.getProperty(TC_PIN_COMPAT + "BRANCH"))) {
+                throw tcPinRefused(
+                        "is for server branch "
+                                + keys.getProperty(TC_PIN_COMPAT + "BRANCH")
+                                + ", not the message's "
+                                + server);
+            }
+            checkTcCommits(keys, TC_PIN_COMPAT + "CUBRID_TESTCASES");
+        }
+        return keys;
+    }
+
+    /** Each testcase commit named with this prefix has 40 digits, and there is at least one. */
+    private static void checkTcCommits(Properties keys, String prefix) {
         int commits = 0;
         for (String name : keys.stringPropertyNames()) {
-            if (name.startsWith("TC_PIN_CUBRID_TESTCASES")) {
+            if (name.startsWith(prefix)) {
                 if (!TC_SHA.matcher(keys.getProperty(name)).matches()) {
                     throw tcPinRefused("has no 40-digit commit for " + name);
                 }
@@ -753,9 +789,8 @@ public class RerunProducer {
             }
         }
         if (commits == 0) {
-            throw tcPinRefused("has no testcase commit");
+            throw tcPinRefused("has no " + prefix + " commit");
         }
-        return keys;
     }
 
     private static IllegalStateException tcPinRefused(String problem) {
