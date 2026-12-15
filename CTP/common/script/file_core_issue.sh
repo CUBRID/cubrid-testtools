@@ -293,6 +293,7 @@ then
     makedir $HOME/do_not_delete_core/${filename}/${dbname}
     move  "${dbdir}/*${dbname}*" $HOME/do_not_delete_core/${filename}/${dbname}
     move  ${dbdir}/lob  $HOME/do_not_delete_core/${filename}/${dbname}
+    move  ${dbdir}/lobfile  $HOME/do_not_delete_core/${filename}/${dbname}
 else
     # give path and dbname
     if [ -d ${dbvolume} ]
@@ -304,6 +305,7 @@ else
         makedir $HOME/do_not_delete_core/${filename}/${dbname}
         move  "${dbvolume%/*}/*${dbname}*" $HOME/do_not_delete_core/${filename}/${dbname}
         move  ${dbvolume%/*}/lob $HOME/do_not_delete_core/${filename}/${dbname}
+        move  ${dbvolume%/*}/lobfile $HOME/do_not_delete_core/${filename}/${dbname}
     fi
 fi
 

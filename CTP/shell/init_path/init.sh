@@ -75,6 +75,16 @@ function get_broker_port_from_shell_config
   echo $port
 }
 
+function get_cubrid_port_id(){
+    local port_id=`ini.sh -s "common" $CUBRID/conf/cubrid.conf cubrid_port_id`
+    if [ "${port_id}" = "" ]
+    then
+        echo "1523"
+    else
+        echo "${port_id}"
+    fi
+}
+
 # This function is not recommended.
 # It is used to get another available port. 
 function generate_port {
@@ -118,6 +128,24 @@ function get_curr_hour
         str=`date +%H`
         str=`echo $str|sed 's/^0*//'`
         echo $(($str))
+}
+
+# The command runs in this shell, so _wu_ keeps these locals from hiding its variables.
+function wait_until
+{
+	local _wu_interval=1
+	if [ "$1" = "-i" ]; then
+		_wu_interval=$2
+		shift 2
+	fi
+	[ $# -ge 2 ] || { echo "usage: wait_until [-i interval] max_seconds command [args...]" >&2; return 2; }
+	local _wu_deadline=$((SECONDS + $1))
+	shift
+	until "$@"; do
+		[ $SECONDS -gt $_wu_deadline ] && return 1
+		sleep $_wu_interval
+	done
+	return 0
 }
 
 
@@ -300,6 +328,80 @@ function get_best_compat_file
 
 }
 
+function diff_ignore_lineno
+{
+   local f1=$1
+   local f2=$2
+   local op=$3
+   local tmp1="${f1}_temp_diff"
+   local tmp2="${f2}_temp_diff"
+   cp -f "${f1}" "${tmp1}"
+   cp -f "${f2}" "${tmp2}"
+
+   # Mask the line/column numbers that csql and loaddb print in their messages,
+   # so that only the message content is compared. Moving a statement inside a
+   # script shifts every following line number, which would show up as a diff
+   # even though the tested behaviour did not change.
+   #
+   # Both English and Korean messages are masked. i18n test cases run csql with
+   # CUBRID_MSG_LANG=ko_KR, and CUBRID translates part of these messages
+   # (csql.msg 47, 48 and 62), so the English patterns alone leave them
+   # unmasked. Each Korean pattern is listed twice, in UTF-8 and in EUC-KR,
+   # because both ko_KR.utf8 and ko_KR.euckr are in use; the EUC-KR patterns
+   # are written as byte escapes to keep this file itself UTF-8. sed runs under
+   # LC_ALL=C so that either encoding is matched byte-wise instead of failing
+   # on an invalid multibyte sequence.
+   #
+   # The order of the expressions matters: the Korean text for "In the command
+   # from line N," is "라인 N,", which is a prefix of the "라인 N, 열 N," used
+   # for "In line N, column N,". The longer form has to be masked first.
+   #
+   # Messages hardcoded in English in the CUBRID source (csql.c "Commit
+   # transaction at line", load_db.c "In <file> line") have no Korean form and
+   # are masked only once.
+   local -a mask_exprs=(
+      # csql "=== <Result of SELECT Command in Line N> ==="
+      -e "s/Command in Line[[:space:]]*[0-9][0-9]*/Command in Line ?/g"
+      # csql "=== <SELECT의 결과, 명령어 라인 N> ==="
+      -e "s/의[[:space:]]*결과,[[:space:]]*명령어[[:space:]]*라인[[:space:]]*[0-9][0-9]*/의 결과, 명령어 라인 ?/g"
+      -e $'s/\xc0\xc7[[:space:]]*\xb0\xe1\xb0\xfa,[[:space:]]*\xb8\xed\xb7\xc9\xbe\xee[[:space:]]*\xb6\xf3\xc0\xce[[:space:]]*[0-9][0-9]*/\xc0\xc7 \xb0\xe1\xb0\xfa, \xb8\xed\xb7\xc9\xbe\xee \xb6\xf3\xc0\xce ?/g'
+
+      # csql "In line N, column N," and "라인 N, 열 N,"
+      -e "s/In[\t ]*line[\t 0-9]*,[\t ]*column[\t 0-9]*/In      line    ?,      column  ?/g"
+      -e "s/라인[[:space:]]*[0-9][0-9]*,[[:space:]]*열[[:space:]]*[0-9][0-9]*,/라인 ?, 열 ?,/g"
+      -e $'s/\xb6\xf3\xc0\xce[[:space:]]*[0-9][0-9]*,[[:space:]]*\xbf\xad[[:space:]]*[0-9][0-9]*,/\xb6\xf3\xc0\xce ?, \xbf\xad ?,/g'
+
+      # csql "In the command from line N," and "라인 N,". The Korean text is
+      # only the word "라인" plus the number, so the trailing comma is required
+      # to keep it apart from the other messages that mention a "라인 N"
+      # (loaddb "라인 N:", "라인 N에서", ...).
+      -e "s/In the command from line[ 0-9]*/In the command from line ?/g"
+      -e "s/라인[[:space:]]*[0-9][0-9]*,/라인 ?,/g"
+      -e $'s/\xb6\xf3\xc0\xce[[:space:]]*[0-9][0-9]*,/\xb6\xf3\xc0\xce ?,/g'
+
+      # csql/loaddb, hardcoded in English
+      -e "s/Commit transaction at line[ 0-9]*/Commit transaction at line ?/g"
+      -e "s/In schema[0-9]* line [0-9]*/In schema? line ?/g"
+      -e "s/In indexes[0-9]* line [0-9]*/In indexes? line ?/g"
+   )
+
+   LC_ALL=C sed -i "${mask_exprs[@]}" "${tmp1}"
+   LC_ALL=C sed -i "${mask_exprs[@]}" "${tmp2}"
+
+   # ${op} is left unquoted on purpose: it carries the diff options and has to
+   # disappear when the caller passes none.
+   #
+   # ${tmp1} and ${tmp2} are deliberately left behind. Deleting them here looks
+   # like the tidier thing to do, but the test cases own that cleanup and one of
+   # them asserts on the file: shell/_38_fig/cbrd_24478/deduplicate case #7 is
+   # 'if [ -f create_table_data.answer_temp_diff ]', which turns into a NOK as
+   # soon as this function removes it. The other 42 references are the test
+   # cases deleting '*_temp_diff' at the end of the script, 13 of them with a
+   # bare 'rm' that also fails once the glob matches nothing.
+   #
+   # Keep diff as the last command so its exit code stays the return value.
+   diff "${tmp1}" "${tmp2}" ${op}
+}
 
 # After comparing two files, This function write the result int result files.
 # Usage:
@@ -361,7 +463,7 @@ function compare_result_between_files
         rm -f $sorted_left $sorted_right
   elif [ "$3" = "error" ]
   then
-        if diff $left $right -b
+        if diff_ignore_lineno $left $right -b
         then
                 write_nok
                 echo "diff $left $right failed" >> ${cur_path}/$result_file
@@ -388,7 +490,7 @@ function compare_result_between_files
 
         rm -f $sorted_left $sorted_right
   else
-        if diff $left $right -b
+        if diff_ignore_lineno $left $right -b
         then
                 write_ok
         else
@@ -606,16 +708,15 @@ function count_time
   duration=$(($end_time-$begin_time))
   date_str=`date +"%Y-%m-%d"`
   time_str=`date +%H:%M:%S`
-  cur_pwd=`pwd`
-  echo $time_str----$cur_pwd---'time'=$duration >> ~/shell_cases_log/$date_str-time.log	
+  echo $time_str----$cur_path--- time="$duration" >> ${cur_path}/$result_file
   if [ $duration -gt 7200 ]; then # 2hours
-  	echo $time_str----$cur_pwd---$duration >> ~/shell_cases_log/$date_str-gt_2hours.log
+  	echo $time_str----$cur_path--- over 2hour time="$duration" >> ${cur_path}/$result_file
   elif [ $duration -gt 3600 ]; then # 1hours
-  	echo $time_str----$cur_pwd---$duration >> ~/shell_cases_log/$date_str-gt_1hours.log  
+  	echo $time_str----$cur_path--- over 1hour time="$duration" >> ${cur_path}/$result_file
   elif [ $duration -gt 1800 ]; then # 30minutes
-  	echo $time_str----$cur_pwd---$duration >> ~/shell_cases_log/$date_str-gt_30minutes.log  
+  	echo $time_str----$cur_path--- over 30minutes time="$duration" >> ${cur_path}/$result_file
   elif [ $duration -gt 600 ]; then # 10minutes
-  	echo $time_str----$cur_pwd---$duration >> ~/shell_cases_log/$date_str-gt_10minutes.log
+  	echo $time_str----$cur_path--- over 10minutes time="$duration" >> ${cur_path}/$result_file
   fi
 }
 
@@ -652,12 +753,6 @@ function get_language()
 function init 
 {
   echo "[INFO] TEST START (`date`)"
-  if [ $need_count_time -eq 1 ]; then
-  	begin_time=`get_curr_second`
-  	date_str=`date +"%Y-%m-%d"`
-  	time_str=`date +%H:%M:%S`
-  	echo $time_str----`pwd` >> ~/shell_cases_log/$date_str-time.log	
-  fi
   
   cur_path=`pwd`
   cd $cur_path
@@ -665,7 +760,14 @@ function init
   full_name=$0
   answer_no=1 
   mode=$1
-  
+
+  if [ $need_count_time -eq 1 ]; then
+  	begin_time=`get_curr_second`
+  	date_str=`date +"%Y-%m-%d"`
+  	time_str=`date +%H:%M:%S`
+  	echo $time_str----$cur_path---- test start >> ${cur_path}/$result_file	
+  fi
+
   if [ "$OS" = "Windows_NT" ]; then
   	export init_path=`cygpath "${init_path}"`
     export REAL_INIT_PATH=`cygpath -w "${init_path}"`
@@ -682,7 +784,7 @@ function init
   fi
   export CUBRID_BITS
   
-  rm $CUBRID/log/* > /dev/null 2>&1
+  rm -rf $CUBRID/log/* > /dev/null 2>&1
 
   if [ $OS = "AIX" ];then
   	cp $init_path/commonforjdbc_aix.jar $init_path/commonforjdbc.jar
@@ -704,8 +806,8 @@ function init
       PATH=${MINGW_PATH}/mingw32/lib:${MINGW_PATH}/libexec/gcc/mingw32/4.6.2:$PATH
       LIBRARY_PATH=`cygpath -w "$MINGW_PATH\bin"`\;`cygpath -w "$MINGW_PATH\lib"`\;`cygpath -w "$MINGW_PATH\mingw32\lib"`\;`cygpath -w "$MINGW_PATH\libexec\gcc\mingw32\4.6.2"`\;.
     else
-      PATH=${MINGW_PATH}/x86_64-w64-mingw32/lib:${MINGW_PATH}/libexec/gcc/x86_64-w64-mingw32/4.7.3:$PATH
-      LIBRARY_PATH=`cygpath -w "$MINGW_PATH\bin"`\;`cygpath -w "$MINGW_PATH\lib"`\;`cygpath -w "$MINGW_PATH\x86_64-w64-mingw32\lib"`\;`cygpath -w "$MINGW_PATH\libexec\gcc\x86_64-w64-mingw32\4.7.3"`\;.
+      PATH=${MINGW_PATH}/x86_64-w64-mingw32/lib:${MINGW_PATH}/libexec/gcc/x86_64-w64-mingw32/8.1.0:$PATH
+      LIBRARY_PATH=`cygpath -w "$MINGW_PATH\x86_64-w64-mingw32\lib"`\;`cygpath -w "$MINGW_PATH\libexec\gcc\x86_64-w64-mingw32\8.1.0"`\;`cygpath -w "$MINGW_PATH\bin"`\;`cygpath -w "$MINGW_PATH\lib"`\;.
     fi
     
     CLASSPATH=`cygpath -w "$CUBRID/jdbc/cubrid_jdbc.jar"`\;`cygpath -w "${init_path}/commonforjdbc.jar"`\;.
@@ -812,7 +914,7 @@ function change_parameter
     parameter=$2
 
     key=${parameter%%=*}
-    value=${paramter##*=}
+    value=${parameter##*=}
     key=`echo $key|sed 's/^ *//g'`
     key=`echo $key|sed 's/ *$//g'`
 
@@ -1098,21 +1200,8 @@ function xkill
    
    if [ "$OS" == Windows_NT ]
    then
-       win_svr_pid=`get_win_service_pid`
-       for pid in `ps -W | grep "${strkill}" | awk '{print $1}'`
-       do
-          is_in_white_list=0
-          for svr_id in ${win_svr_pid}
-          do
-	          if [ "${pid}" == "${svr_id}" ]; then
-	          	is_in_white_list=1
-			break
-	          fi
-          done
-          if [ "${is_in_white_list}" == "0" ]; then
-             /bin/kill -9 -f ${pid}
-          fi
-       done
+	win_svr_pid=$(get_win_service_pid | tr '\n' '|')
+    	ps -W | grep "${strkill}" | awk -v win_svr_pid="${win_svr_pid}" '{ if (index(win_svr_pid, $1) == 0) print $1 }' | xargs -I {} /bin/kill -9 -f {}
    else
        if [ $fullCommand -eq 1 ]
        then
@@ -1148,9 +1237,32 @@ function xkill_java_windows {
 }
 
 
-
+# This function returns whitelist.
+# Whitelist includes pids for critical process that can occure system crash when it is killed.
+# Also includes process for running regression test.
 function get_win_service_pid {
-    wmic PROCESS WHERE \( Name != \'wmic.exe\' and CommandLine LIKE \'%service.Server%\' \)  get processid | grep -v ProcessId | sed 's/ //g'
+    wmic PROCESS WHERE "(
+        Name = 'System Idle Process' or 
+        Name = 'System' or 
+        Name = 'smss.exe' or 
+        Name = 'csrss.exe' or 
+        Name = 'wininit.exe' or 
+        Name = 'winlogon.exe' or 
+        Name = 'services.exe' or 
+        Name = 'lsass.exe' or 
+        Name = 'svchost.exe' or 
+        Name = 'conhost.exe' or 
+        Name = 'WmiPrvSE.exe' or
+        Name = 'taskhostex.exe' or 
+        Name = 'dwm.exe' or 
+        Name = 'rdpclip.exe' or
+        Name = 'explorer.exe' or
+        Name = 'wmic.exe'
+    ) or (
+	CommandLine LIKE '%service.Server%' or 
+	CommandLine LIKE '%RMIService%' or 
+	CommandLine LIKE '%start_service%'
+    )" get processid | grep -v ProcessId | sed 's/ //g'
 }
 
 #format number like 0|123|456
@@ -1634,7 +1746,7 @@ function finish {
   rm -f userver.err.* >/dev/null 2>&1
   rm -f uclient.err.* >/dev/null 2>&1
   rm -f client.err.* >/dev/null 2>&1
-  rm -rf ./lob
+  rm -rf ./lob ./lobfile
   cubrid service stop
   pkill cub >/dev/null 2>&1
   if [ $need_count_time -eq 1 ]; then
@@ -1657,6 +1769,8 @@ function LINUX_NOT_SUPPORTED {
 function AIX_NOT_SUPPORTED {
     return
 }
+
+source $init_path/shell_utils.sh
 
 #Usage: compare_perf_time <base_time> <check_time> <tolerance> <nok_desc>
 function compare_perf_time {

@@ -356,6 +356,28 @@ function checkEnvironmentVariable()
      cd $curDir
 }
 
+# Keep only the sources of the latest COVERAGE_SOURCE_KEEP coverage builds (this build included) in build/.
+# The sources of earlier builds are not used again, but kept forever they fill the disk of the test machine.
+# COVERAGE_SOURCE_KEEP unset, empty or not a number: keep 3 (default). 0: remove nothing.
+# The latest builds are the latest installed ones (directory mtime), whatever their build numbers are.
+function removeOldCoverageSources()
+{
+    current_src_folder=$1
+    keep=${COVERAGE_SOURCE_KEEP:-3}
+    case "$keep" in
+        ''|*[!0-9]*) keep=3 ;;
+    esac
+    if [ "$keep" -le 0 ];then
+        return
+    fi
+
+    ls -1dt cubrid-*/ 2>/dev/null | sed 's#/*$##' | grep -vxF "$current_src_folder" | tail -n +$keep | while read old_src_folder
+    do
+        echo "remove the source of an earlier coverage build: $old_src_folder (COVERAGE_SOURCE_KEEP=$keep)"
+        rm -rf "$old_src_folder"
+    done
+}
+
 function InstallBuildForCoverage()
 {
     build_url=$1
@@ -392,9 +414,10 @@ function InstallBuildForCoverage()
     tar zvxfm $buildFile
     cd -
     mkdir -p build
-    cd build
+    cd build || exit -1
     cov_source_file_name=${source_url##*/}
     build_src_folder_full_name="${cov_source_file_name%-gcov*}" 
+    removeOldCoverageSources "$build_src_folder_full_name"
 	
     if [ -f "$cov_source_file_name" ];then
 	rm $cov_source_file_name  >/dev/null 2>&1
@@ -436,7 +459,8 @@ function needDevToolSet()
     version=$1
     major_version=$(echo $version | cut -d . -f 1)
     minor_version=$(echo $version | cut -d . -f 2)
-    if [ $major_version -ge 10 -a $minor_version -ge 2 ];then
+    compare_version=${major_version}${minor_version}
+    if [ $compare_version -ge 102 ];then
 	echo true
     else
 	echo false
@@ -464,7 +488,6 @@ function change_url_to_local {
     return 1
 }
 
-
 function BuildAndInstallForUnitTest()
 {
     build_url=$1
@@ -478,61 +501,64 @@ function BuildAndInstallForUnitTest()
     echo ""
 
     cmake >/dev/null 2>&1
-    [ $? -ne 0 ] && echo "Please make sure CMAKE is installed!" && exit 0    
+    [ $? -ne 0 ] && echo "Please make sure CMAKE is installed!" && exit 0
 
     rm $buildFile >/dev/null 2>&1
     wget -t 3 -T 120 $build_url
     if [ $? -ne 0 ];then
-	echo "[ERROR] download build fail with url $build_url"
-	print_current_machine_status
+        echo "[ERROR] download build fail with url $build_url"
+        print_current_machine_status
     fi
 
     if [ -d $cub ]
     then
             rm -rf $cub
     fi
-    
+
     mkdir -p $cub
-    tar -zvxf $buildFile 
-    cp -rf ${buildName}/* $cub/  
+    tar -zvxf $buildFile
+    cp -rf ${buildName}/* $cub/
     cd $cub
     if [ -f VERSION ]; then
-    	version_file=VERSION
+        version_file=VERSION
     elif [ -f VERSION-DIST ]; then
-    	version_file=VERSION-DIST
+        version_file=VERSION-DIST
     fi
     version=$(cat $version_file)
 
-    change_url_to_local ./CMakeLists.txt "http://thrysoee.dk/editline/"  
-    change_url_to_local ./CMakeLists.txt "https://github.com/Tencent/rapidjson/archive/"  
-    change_url_to_local ./CMakeLists.txt "https://github.com/libexpat/libexpat/releases/download/R_2_2_5/"  
-    change_url_to_local ./CMakeLists.txt "http://www.digip.org/jansson/releases/jansson-2.10.tar.gz"  
-    change_url_to_local ./CMakeLists.txt "http://www.oberhumer.com/opensource/lzo/download/lzo-2.10.tar.gz"  
-    change_url_to_local ./CMakeLists.txt "https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.27.tar.bz2"  
+    change_url_to_local ./CMakeLists.txt "http://thrysoee.dk/editline/"
+    change_url_to_local ./CMakeLists.txt "https://github.com/Tencent/rapidjson/archive/"
+    change_url_to_local ./CMakeLists.txt "https://github.com/libexpat/libexpat/releases/download/R_2_2_5/"
+    change_url_to_local ./CMakeLists.txt "http://www.digip.org/jansson/releases/jansson-2.10.tar.gz"
+    change_url_to_local ./CMakeLists.txt "http://www.oberhumer.com/opensource/lzo/download/lzo-2.10.tar.gz"
+    change_url_to_local ./CMakeLists.txt "https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.27.tar.bz2"
 
-    configure_options="-DCMAKE_BUILD_TYPE=Debug"
+    configure_options=" -t 64 -m debug -b build_debug "
     if [ "$tCat" == "unit-release" ];then
-	configure_options="-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+        configure_options=" -t 64 -m release -b build_release "
     fi
-    	 
+
     if [ "`needDevToolSet ${version}`" == "true" ];then
-	[ ! -f "/opt/rh/devtoolset-6/enable" ] && echo "[Error]: devtoolset-6 is not found" && exit 1
-	(
-	  source /opt/rh/devtoolset-6/enable
-	  cmake ${configure_options}
-          make -j
-	)
+        [ ! -f "/opt/rh/devtoolset-8/enable" ] && echo "[Error]: devtoolset-8 is not found" && exit 1
+        (
+          source /opt/rh/devtoolset-8/enable
+          sh build.sh ${configure_options}
+        )
     else
-	  cmake ${configure_options}
-          make -j
-    fi 
-    
-    cd $HOME   
+        #http://jira.cubrid.org/browse/CUBRIDQA-1306
+        export CC=$HOME/gcc-4.8.5/bin/gcc
+        export CXX=$HOME/gcc-4.8.5/bin/g++
+
+        sh build.sh ${configure_options}
+    fi
+
+    cd $HOME
     rm $buildFile
     rm -rf ${buildName}
     echo "INSTALL `date '+%Y%m%d%H%M%s'` $@" 2>&1 |tee -a $HOME/.unitTestInstall.log
     cd $curDir
 }
+
 
 if [ "$tCat" == "general" ]
 then

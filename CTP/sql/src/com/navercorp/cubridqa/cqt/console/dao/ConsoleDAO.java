@@ -1,29 +1,48 @@
 /**
  * Copyright (c) 2016, Search Solution Corporation. All rights reserved.
- * 
- * Redistribution and use in source and binary forms, with or without 
- * modification, are permitted provided that the following conditions are met:
- * 
- *   * Redistributions of source code must retain the above copyright notice, 
- *     this list of conditions and the following disclaimer.
- * 
- *   * Redistributions in binary form must reproduce the above copyright 
- *     notice, this list of conditions and the following disclaimer in 
- *     the documentation and/or other materials provided with the distribution.
- * 
- *   * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products 
- *     derived from this software without specific prior written permission.
- * 
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, 
- * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE 
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, 
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR 
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
- * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE 
- * USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+ *
+ * <p>Redistribution and use in source and binary forms, with or without modification, are permitted
+ * provided that the following conditions are met:
+ *
+ * <p>* Redistributions of source code must retain the above copyright notice, this list of
+ * conditions and the following disclaimer.
+ *
+ * <p>* Redistributions in binary form must reproduce the above copyright notice, this list of
+ * conditions and the following disclaimer in the documentation and/or other materials provided with
+ * the distribution.
+ *
+ * <p>* Neither the name of the copyright holder nor the names of its contributors may be used to
+ * endorse or promote products derived from this software without specific prior written permission.
+ *
+ * <p>THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+ * FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+ * WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 package com.navercorp.cubridqa.cqt.console.dao;
 
+import com.navercorp.cubridqa.cqt.console.Executor;
+import com.navercorp.cubridqa.cqt.console.bean.DefTestDB;
+import com.navercorp.cubridqa.cqt.console.bean.Sql;
+import com.navercorp.cubridqa.cqt.console.bean.SqlParam;
+import com.navercorp.cubridqa.cqt.console.bean.SystemModel;
+import com.navercorp.cubridqa.cqt.console.bean.Test;
+import com.navercorp.cubridqa.cqt.console.util.CommandUtil;
+import com.navercorp.cubridqa.cqt.console.util.ConfigureUtil;
+import com.navercorp.cubridqa.cqt.console.util.CubridConnManager;
+import com.navercorp.cubridqa.cqt.console.util.CubridConnection;
+import com.navercorp.cubridqa.cqt.console.util.EnvGetter;
+import com.navercorp.cubridqa.cqt.console.util.JavaNumberFormat;
+import com.navercorp.cubridqa.cqt.console.util.MyDataSource;
+import com.navercorp.cubridqa.cqt.console.util.MyDriverManager;
+import com.navercorp.cubridqa.cqt.console.util.StringUtil;
+import com.navercorp.cubridqa.cqt.console.util.SystemUtil;
+import com.navercorp.cubridqa.cqt.console.util.TestUtil;
+import com.navercorp.cubridqa.cqt.console.util.XstreamHelper;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -44,26 +63,7 @@ import java.util.Hashtable;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-
 import org.apache.commons.dbcp.BasicDataSource;
-
-import com.navercorp.cubridqa.cqt.console.Executor;
-import com.navercorp.cubridqa.cqt.console.bean.DefTestDB;
-import com.navercorp.cubridqa.cqt.console.bean.Sql;
-import com.navercorp.cubridqa.cqt.console.bean.SqlParam;
-import com.navercorp.cubridqa.cqt.console.bean.SystemModel;
-import com.navercorp.cubridqa.cqt.console.bean.Test;
-import com.navercorp.cubridqa.cqt.console.util.CommandUtil;
-import com.navercorp.cubridqa.cqt.console.util.ConfigureUtil;
-import com.navercorp.cubridqa.cqt.console.util.CubridConnManager;
-import com.navercorp.cubridqa.cqt.console.util.CubridConnection;
-import com.navercorp.cubridqa.cqt.console.util.EnvGetter;
-import com.navercorp.cubridqa.cqt.console.util.MyDataSource;
-import com.navercorp.cubridqa.cqt.console.util.MyDriverManager;
-import com.navercorp.cubridqa.cqt.console.util.StringUtil;
-import com.navercorp.cubridqa.cqt.console.util.SystemUtil;
-import com.navercorp.cubridqa.cqt.console.util.TestUtil;
-import com.navercorp.cubridqa.cqt.console.util.XstreamHelper;
 
 public class ConsoleDAO extends Executor {
     private static final String driver = "cubrid.jdbc.driver.CUBRIDDriver";
@@ -516,9 +516,23 @@ public class ConsoleDAO extends Executor {
                     if (paramType == null) {
                         continue;
                     }
+
                     if (paramType.indexOf("OUT") != -1) {
                         Object o = ps.getObject(index);
-                        sb.append(o + System.getProperty("line.separator"));
+                        if (Test.oracleCompatNumber.equals("on")
+                                && isNumeric(o != null ? o.toString() : "")) {
+                            String s = ps.getString(index);
+                            sb.append(s + System.getProperty("line.separator"));
+                        } else {
+                            /* APIS-1143: a FLOAT, a DOUBLE or a NUMERIC as plain() prints it; the rest as before */
+                            Object text =
+                                    (o instanceof Float
+                                                    || o instanceof Double
+                                                    || o instanceof java.math.BigDecimal)
+                                            ? plain(o)
+                                            : o;
+                            sb.append(text + System.getProperty("line.separator"));
+                        }
                         param.setValue(o);
                     }
                 }
@@ -615,31 +629,34 @@ public class ConsoleDAO extends Executor {
             String script = sql.getScript().trim().toUpperCase();
             boolean isOnlyJoinGraph = sql.isJoingraph();
             boolean isFullplan = sql.isFullplan();
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method2 =
                         ps.getClass().getMethod("setQueryInfo", new Class[] {boolean.class});
                 method2.invoke(ps, new Object[] {true});
             }
             boolean isRs = false;
-            // [BUG] The plan is not returned when using execute() 
+            // [BUG] The plan is not returned when using execute()
             if (script.startsWith("SELECT")) {
-              ps.executeQuery();
-              isRs = true;
+                ps.executeQuery();
+                isRs = true;
             } else {
-              isRs = ps.execute();
+                isRs = ps.execute();
             }
             getAllResult(ps, isRs, sql);
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method = ps.getClass().getMethod("getQueryplan", new Class[] {});
                 String queryPlan = (String) method.invoke(ps, new Object[] {});
                 queryPlan = queryPlan + System.getProperty("line.separator");
                 if (isOnlyJoinGraph) {
-                      queryPlan = StringUtil.replaceJoingraph(queryPlan);
+                    queryPlan = StringUtil.replaceJoingraph(queryPlan);
                 } else if (isFullplan) {
-                      queryPlan = StringUtil.replaceFullplan(queryPlan);
-                }                
-                else {
-                      queryPlan = StringUtil.replaceQureyPlan(queryPlan);
+                    queryPlan = StringUtil.replaceFullplan(queryPlan);
+                } else {
+                    queryPlan = StringUtil.replaceQureyPlan(queryPlan);
                 }
                 sql.setResult(sql.getResult() + queryPlan);
                 method = null;
@@ -681,17 +698,18 @@ public class ConsoleDAO extends Executor {
             String script = sql.getScript().trim().toUpperCase();
             boolean isOnlyJoinGraph = sql.isJoingraph();
             boolean isFullplan = sql.isFullplan();
-            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan()) || isOnlyJoinGraph || isFullplan) {
+            if (((isPrintQueryPlan && script.startsWith("SELECT")) || sql.isQueryplan())
+                    || isOnlyJoinGraph
+                    || isFullplan) {
                 Method method = st.getClass().getMethod("getQueryplan", stringType);
                 String queryPlan = (String) method.invoke(st, new Object[] {sql.getScript()});
                 queryPlan = queryPlan + System.getProperty("line.separator");
                 if (isOnlyJoinGraph) {
-                      queryPlan = StringUtil.replaceJoingraph(queryPlan);
+                    queryPlan = StringUtil.replaceJoingraph(queryPlan);
                 } else if (isFullplan) {
-                      queryPlan = StringUtil.replaceFullplan(queryPlan);
-                }
-                else {
-                      queryPlan = StringUtil.replaceQureyPlan(queryPlan);
+                    queryPlan = StringUtil.replaceFullplan(queryPlan);
+                } else {
+                    queryPlan = StringUtil.replaceQureyPlan(queryPlan);
                 }
                 sql.setResult(sql.getResult() + queryPlan);
                 method = null;
@@ -879,11 +897,21 @@ public class ConsoleDAO extends Executor {
 
             while (rs.next()) {
                 for (int i = 0; i < columnCount; i++) {
+                    String value;
+                    Object data;
                     int index = i + 1;
                     String columnTypeName = meta.getColumnTypeName(index);
                     int columnType = meta.getColumnType(index);
-                    Object data = rs.getObject(index);
-                    String value = getColumnValue(columnType, columnTypeName, data, rs, index);
+                    data = rs.getObject(index);
+                    if (Test.oracleCompatNumber.equals("on")
+                            && (columnType == Types.DOUBLE
+                                    || columnType == Types.REAL
+                                    || (columnType == Types.OTHER
+                                            && isNumeric(data != null ? data.toString() : "")))) {
+                        value = rs.getString(index);
+                    } else {
+                        value = getColumnValue(columnType, columnTypeName, data, rs, index);
+                    }
                     ret.append(value + "     ");
                 }
                 ret.append(System.getProperty("line.separator"));
@@ -916,6 +944,15 @@ public class ConsoleDAO extends Executor {
             sql.setResult(sql.getResult() + res + System.getProperty("line.separator"));
         } else {
             sql.setResult(sql.getResult() + ret.toString() + System.getProperty("line.separator"));
+        }
+    }
+
+    private Boolean isNumeric(String str) {
+        try {
+            Double.parseDouble(str);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 
@@ -954,7 +991,12 @@ public class ConsoleDAO extends Executor {
                         String tableName = (String) method2.invoke(oid, objects);
                         sb.append(tableName);
                     } catch (Exception e) {
-                        sb.append(value.toString());
+                        /*
+                         * APIS-1143: not an OID. A value of a column with no type of its own (the
+                         * value of a CALL, an expression of host variables) prints as a value of its
+                         * type does: plain(), so a FLOAT or a DOUBLE as JDK 19 prints it.
+                         */
+                        sb.append(plain(value));
                     }
                 } else {
                     Method method = rs.getClass().getMethod("getCollection", intType);
@@ -982,17 +1024,37 @@ public class ConsoleDAO extends Executor {
                             byte[] bytes = (byte[]) o;
                             sb.append(StringUtil.toHexString(bytes) + ",");
                         } else {
-                            sb.append(o + ",");
+                            sb.append(plain(o) + ",");
                         }
                     }
                 }
             } else {
-                sb.append(value.toString());
+                sb.append(plain(value));
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
         return sb.toString();
+    }
+
+    /**
+     * APIS-1143: a NUMERIC prints with all its digits and no exponent (BigDecimal.toPlainString),
+     * as csql and CCI print it: 0.0000000000, not 0E-10. A FLOAT or a DOUBLE prints as
+     * Float.toString/Double.toString give it since JDK 19 whatever the JDK (JavaNumberFormat), so
+     * that the answer does not depend on it: 2.1474836E9, not the 2.14748365E9 of JDK 8. Every
+     * other value prints with toString.
+     */
+    private static String plain(Object value) {
+        if (value instanceof java.math.BigDecimal) {
+            return ((java.math.BigDecimal) value).toPlainString();
+        }
+        if (value instanceof Float) {
+            return JavaNumberFormat.toString(((Float) value).floatValue());
+        }
+        if (value instanceof Double) {
+            return JavaNumberFormat.toString(((Double) value).doubleValue());
+        }
+        return String.valueOf(value);
     }
 
     public List<String> getConnList() {

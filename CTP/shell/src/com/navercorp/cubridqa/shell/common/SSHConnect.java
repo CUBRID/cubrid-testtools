@@ -30,6 +30,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.rmi.Naming;
 import java.util.Properties;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.ChannelSftp;
@@ -55,6 +60,21 @@ public class SSHConnect {
 	String serviceProtocol;
 
 	final int MAX_TRY_TIME = 10;
+
+	/*
+	 * Total read deadline for a single execute() over SSH, in seconds (from develop,
+	 * CUBRIDQA-1402/1743). -1 means disabled: execute() then runs the same loop as
+	 * before. Only ha_repl sets it; the shell runner of develop_automation does not.
+	 */
+	private int readTimeoutSecs = -1;
+
+	private static final ScheduledThreadPoolExecutor WATCHDOG = new ScheduledThreadPoolExecutor(1, new ThreadFactory() {
+		public Thread newThread(Runnable r) {
+			Thread t = new Thread(r, "ssh-exec-watchdog");
+			t.setDaemon(true);
+			return t;
+		}
+	});
 
 	public SSHConnect() throws JSchException {
 		this(null, -1, null, null, SERVICE_TYPE_LOCAL);
@@ -106,6 +126,18 @@ public class SSHConnect {
 		}
 	}
 
+	/**
+	 * Set the total read deadline (in seconds) for a single SSH execute(). A value of -1 (default)
+	 * disables the deadline and keeps the legacy blocking behavior.
+	 */
+	public void setReadTimeoutSecs(int readTimeoutSecs) {
+		this.readTimeoutSecs = readTimeoutSecs;
+	}
+
+	public int getReadTimeoutSecs() {
+		return this.readTimeoutSecs;
+	}
+
 	public String execute(ScriptInput scripts) throws Exception {
 		return execute(scripts.getCommands(), scripts.isPureWindows);
 	}
@@ -148,6 +180,10 @@ public class SSHConnect {
 		exec.setCommand(scripts);
 		exec.connect();
 
+		if (readTimeoutSecs > 0) {
+			return readWithDeadline(exec, in, out, b);
+		}
+
 		int len = 0;
 		while ((len = in.read(b)) > 0) {
 			out.write(b, 0, len);
@@ -159,6 +195,73 @@ public class SSHConnect {
 		exec.disconnect();
 
 		return extractOutput(out.toString());
+	}
+
+	/*
+	 * The read loop of develop's execute() with its deadline (CUBRIDQA-1402/1743). A hung
+	 * test case may never print ALL_COMPLETED and keep the channel open, so a watchdog
+	 * disconnects the channel and the session once the deadline passes; in.read() then
+	 * returns or throws and SSHTimeoutException tells the caller it timed out.
+	 */
+	private String readWithDeadline(ChannelExec exec, InputStream in, ByteArrayOutputStream out, byte[] b) throws Exception {
+		final ChannelExec execRef = exec;
+		final Session sessionRef = this.session;
+		final AtomicBoolean timedOut = new AtomicBoolean(false);
+		ScheduledFuture<?> watch = WATCHDOG.schedule(new Runnable() {
+			public void run() {
+				timedOut.set(true);
+				try {
+					execRef.disconnect();
+				} catch (Exception e) {
+				}
+				try {
+					/* disconnect only the session this watchdog was armed for, never a later reused session */
+					if (sessionRef != null) {
+						sessionRef.disconnect();
+					}
+				} catch (Exception e) {
+				}
+			}
+		}, readTimeoutSecs, TimeUnit.SECONDS);
+
+		try {
+			try {
+				final int flagLen = ScriptInput.COMP_FLAG.length();
+				StringBuilder tail = new StringBuilder();
+				int len = 0;
+				while ((len = in.read(b)) > 0) {
+					out.write(b, 0, len);
+					tail.append(new String(b, 0, len, "ISO-8859-1"));
+					if (tail.indexOf(ScriptInput.COMP_FLAG) >= 0) {
+						break;
+					}
+					/* keep only the last (flagLen-1) chars so a flag split across chunks is still found */
+					if (tail.length() > flagLen - 1) {
+						tail.delete(0, tail.length() - (flagLen - 1));
+					}
+				}
+			} catch (Exception readEx) {
+				if (timedOut.get()) {
+					throw new SSHTimeoutException("SSH exec timeout after " + readTimeoutSecs + " seconds on " + toString());
+				}
+				throw readEx;
+			}
+
+			/* a case that completed right at the deadline (COMP_FLAG received) is not a timeout */
+			String outString = out.toString();
+			if (outString.indexOf(ScriptInput.COMP_FLAG) < 0 && timedOut.get()) {
+				throw new SSHTimeoutException("SSH exec timeout after " + readTimeoutSecs + " seconds on " + toString());
+			}
+			return extractOutput(outString);
+		} finally {
+			watch.cancel(false);
+			/* drop the cancelled task from the queue so it does not retain the captured channel/session until its deadline */
+			WATCHDOG.remove((Runnable) watch);
+			try {
+				exec.disconnect();
+			} catch (Exception e) {
+			}
+		}
 	}
 
 	private static String extractOutput(String raw) {
@@ -270,6 +373,12 @@ public class SSHConnect {
 	}
 	
 	public SFTP createSFTP() throws JSchException {
+		/* from develop (CUBRIDQA-1793): ha_repl falls back to the bundled JDBC driver when this throws */
+		if (!SERVICE_TYPE_SSH.equals(serviceProtocol)) {
+			throw new JSchException("no SSH session (" + serviceProtocol + ")");
+		}
+		if (session == null || !session.isConnected())
+			reconnect();
 		return new SFTP((ChannelSftp) session.openChannel("sftp"));
 	}	
 }
