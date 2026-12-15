@@ -154,6 +154,18 @@ public class RerunProducer {
                     java.util.Arrays.asList("compat_cci_D64", "compat_cci_S64"));
     private static final Pattern TC_REF = Pattern.compile("refs/pull/[1-9][0-9]*/head");
     private static final Pattern TC_SHA = Pattern.compile("[0-9a-f]{40}");
+    /**
+     * The msg_sended column where the consumer records the TC pin sched/init.sh read for the
+     * message (CUBRIDQA-1735): its {@code TC_PIN_<NAME>:<value>} lines, as init.sh appends them to
+     * the message file. A normal rerun sends them on as message keys, and init.sh does not read the
+     * pin table again when the message has {@code TC_PIN_BRANCH} (CUBRIDQA-1797).
+     */
+    static final String TC_PIN_COLUMN = "tc_pin";
+    /** init.sh exports only these; a branch name keeps its "/". */
+    private static final Pattern TC_PIN_LINE =
+            Pattern.compile("(TC_PIN_[A-Z_]+):([A-Za-z0-9._:/-]+)");
+
+    private static final Pattern TC_PIN_STATE = Pattern.compile("follow|final");
     // what run_rerun.sh accepts; a consumer drops any other message without telling QAHome
     private static final Pattern FEEDBACK_URL = Pattern.compile("https?://[A-Za-z0-9._:/-]+");
     private static final Pattern LOG_DIR = Pattern.compile("[A-Za-z0-9._/-]+");
@@ -295,6 +307,13 @@ public class RerunProducer {
         checkConsumerValues(batch);
         Original original = findOriginalMessage(db, batch);
         checkBuildPackage(original.props);
+        // A normal rerun takes the testcases the original run took: the TC pin its consumer
+        // recorded, not a new read of the pin table, whose follow row may have moved since
+        // (CUBRIDQA-1797). A pull request or fix rerun checks out its own commit, as before.
+        Properties tcPin =
+                batch.tcRef == null && !fix
+                        ? tcPinKeys(recordedTcPin(db, original), original.props)
+                        : new Properties();
 
         String queue = queuePrefix + original.queue;
         Message message =
@@ -310,6 +329,7 @@ public class RerunProducer {
                                 + batch.buildId
                                 + " requested from QAHome");
         message.putAll(original.props);
+        message.putAll(tcPin);
         message.setProperty(Constants.MSG_BUILD_GENERATE_MSG_WAY, WAY_RERUN);
         message.setProperty(
                 Constants.MSG_BUILD_SEND_TIME, String.valueOf(System.currentTimeMillis()));
@@ -641,6 +661,108 @@ public class RerunProducer {
                         + " in msg_sended"
                         + (unusable > 0 ? " (" + unusable + " incomplete)" : "")
                         + ", so the rerun cannot reuse its build package and settings.");
+    }
+
+    /**
+     * The TC pin the consumer of the original message recorded in msg_sended ({@link
+     * #TC_PIN_COLUMN}); null when it recorded none (an older run, a build that takes the branch
+     * head) or this qaresu has no such column yet.
+     */
+    private static String recordedTcPin(Connection db, Original original) throws SQLException {
+        // looked up first: a statement on a missing column would fail inside this batch's work
+        PreparedStatement column =
+                db.prepareStatement(
+                        "SELECT COUNT(*) FROM db_attribute WHERE class_name = 'msg_sended'"
+                                + " AND attr_name = ?");
+        try {
+            column.setString(1, TC_PIN_COLUMN);
+            ResultSet rs = column.executeQuery();
+            if (!rs.next() || rs.getInt(1) == 0) {
+                return null;
+            }
+        } finally {
+            column.close();
+        }
+        PreparedStatement ps =
+                db.prepareStatement("SELECT " + TC_PIN_COLUMN + " FROM msg_sended WHERE id = ?");
+        try {
+            ps.setInt(1, original.id);
+            ResultSet rs = ps.executeQuery();
+            return rs.next() ? rs.getString(1) : null;
+        } finally {
+            ps.close();
+        }
+    }
+
+    /**
+     * The message keys of a recorded TC pin ({@code TC_PIN_<NAME>:<value>} lines, see {@link
+     * #TC_PIN_COLUMN}): none when nothing is recorded. A record the rerun cannot take as the
+     * original run's testcases is refused: one whose read of the pin table failed ({@code
+     * TC_PIN_ERROR}), or that is not for this message's branch and build, or that lacks a testcase
+     * commit, a 40-digit engine commit or a follow/final state. Reading the table again would test
+     * other testcases than the original run did.
+     */
+    static Properties tcPinKeys(String recorded, Properties original) {
+        Properties keys = new Properties();
+        if (recorded == null || recorded.trim().length() == 0) {
+            return keys;
+        }
+        for (String line : recorded.split("\r?\n")) {
+            line = line.trim();
+            if (line.length() == 0) {
+                continue;
+            }
+            java.util.regex.Matcher m = TC_PIN_LINE.matcher(line);
+            if (!m.matches()) {
+                throw tcPinRefused("has a line that is not TC_PIN_<NAME>:<value>");
+            }
+            if (keys.containsKey(m.group(1))) {
+                throw tcPinRefused("names " + m.group(1) + " twice");
+            }
+            keys.setProperty(m.group(1), m.group(2));
+        }
+        String branch = original.getProperty(Constants.MSG_BUILD_SCENARIO_BRANCH_GIT, "").trim();
+        if (!branch.equals(keys.getProperty("TC_PIN_BRANCH"))) {
+            throw tcPinRefused(
+                    "is for branch "
+                            + keys.getProperty("TC_PIN_BRANCH")
+                            + ", not the message's "
+                            + branch);
+        }
+        if (keys.containsKey("TC_PIN_ERROR")) {
+            throw new IllegalStateException(
+                    "The original run could not read its TC pin, so the testcases it took are"
+                            + " unknown, and a rerun would test others.");
+        }
+        String buildId = original.getProperty(Constants.MSG_BUILD_ID, "");
+        String hash = buildId.substring(buildId.lastIndexOf('-') + 1);
+        String engine = keys.getProperty("TC_PIN_ENGINE", "");
+        if (!TC_SHA.matcher(engine).matches() || hash.length() < 7 || !engine.startsWith(hash)) {
+            throw tcPinRefused("is not for the engine commit of build " + buildId);
+        }
+        if (!TC_PIN_STATE.matcher(keys.getProperty("TC_PIN_STATE", "")).matches()) {
+            throw tcPinRefused("has no follow or final state");
+        }
+        int commits = 0;
+        for (String name : keys.stringPropertyNames()) {
+            if (name.startsWith("TC_PIN_CUBRID_TESTCASES")) {
+                if (!TC_SHA.matcher(keys.getProperty(name)).matches()) {
+                    throw tcPinRefused("has no 40-digit commit for " + name);
+                }
+                commits++;
+            }
+        }
+        if (commits == 0) {
+            throw tcPinRefused("has no testcase commit");
+        }
+        return keys;
+    }
+
+    private static IllegalStateException tcPinRefused(String problem) {
+        return new IllegalStateException(
+                "The TC pin recorded for the original run "
+                        + problem
+                        + ", so the rerun cannot take the original run's testcases.");
     }
 
     /**
