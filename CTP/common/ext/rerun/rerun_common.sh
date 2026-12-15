@@ -36,9 +36,11 @@
 #   - install the same build the regular run_<family>.sh installs, but never call run_<family>.sh and never
 #     write conf/*_runtime.conf (the daily continue mode reuses them): rerun confs live in RERUN_WORK;
 #   - update the testcase checkout of BUILD_SCENARIO_BRANCH_GIT under a timeout with run_git_update, the way the
-#     original run did: a store_01 develop build takes the TC pin init.sh read (TC_PIN_*, CUBRIDQA-1740),
-#     other builds take the branch head. A pull request rerun (MKEY_RERUN_TC_REF) then checks out the pull
-#     request's commit QAHome pinned (MKEY_RERUN_TC_SHA) instead.
+#     original run did: it takes the TC commits of the message's TC_PIN_* (CUBRIDQA-1740). RerunProducer
+#     puts there the ones the original run's consumer recorded in msg_sended.tc_pin (CUBRIDQA-1797); without
+#     them init.sh decides them again (a store_01 develop build's TC pin row, the branch head for others).
+#     A pull request rerun (MKEY_RERUN_TC_REF) then checks out the pull request's commit QAHome pinned
+#     (MKEY_RERUN_TC_SHA) instead.
 #     A fix rerun (MKEY_RERUN_FIX=Y) checks out MKEY_RERUN_TC_SHA (on MKEY_RERUN_TC_REF when the fix was made on a
 #     pull request) and commits the fix's files (run_rerun.sh fetched them, RERUN_FIX_FILES) over it on RERUN_FIX_BRANCH.
 #     Verify the branch before trusting the commit; run_git_update gives up after 3 failed fetches or checkouts
@@ -130,8 +132,10 @@ function rerun_tc_where() {
         echo "the fix's files on ${RERUN_TC_REF:-$RERUN_BRANCH} ${RERUN_TC_SHA:0:7}"
     elif [ -n "$RERUN_TC_REF" ]; then
         echo "pull request #$(echo "$RERUN_TC_REF" | cut -d/ -f3)"
-    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ]; then
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" != head ]; then
         echo "${RERUN_BRANCH} at the build's TC pin"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] || [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ]; then
+        echo "${RERUN_BRANCH} at the message's head"
     else
         echo "${RERUN_BRANCH} HEAD"
     fi
@@ -143,8 +147,10 @@ function rerun_tc_source() {
         echo "fix files on ${RERUN_TC_REF:-$RERUN_BRANCH} at ${RERUN_TC_SHA}"
     elif [ -n "$RERUN_TC_REF" ]; then
         echo "pull request ${RERUN_TC_REF}"
-    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ]; then
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" != head ]; then
         echo "the build's TC pin: engine ${TC_PIN_ENGINE} ${TC_PIN_STATE}"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] || [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ]; then
+        echo "the branch head of the message's TC commits"
     else
         echo "branch head"
     fi

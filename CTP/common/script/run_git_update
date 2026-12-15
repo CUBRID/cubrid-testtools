@@ -92,15 +92,23 @@ repo=${repo%/}
 repo=${repo%.git}
 repo=${repo##*/}
 
-# init.sh reads the TC pin table of a store_01 develop build once per message
-if [ -n "$TC_PIN_BRANCH" ] && [ "$branch_name" == "$TC_PIN_BRANCH" ]; then
-    [ -n "$TC_PIN_ERROR" ] && echo "ERROR: no TC pin for this build: the consumer log has the reason" && exit 1
-    pin_var=TC_PIN_`echo $repo | tr 'a-z-' 'A-Z_'`
-    [ -z "${!pin_var}" ] && echo "ERROR: the TC pin has no $repo commit" && exit 1
+# init.sh decides the TC commits once per message: a store_01 develop build's row of the TC pin table, the
+# branch head for other messages, and for compat S64 also the head of the server's branch (TC_PIN_COMPAT_*)
+if [ -n "$TC_PIN_BRANCH" ] && { [ "$branch_name" == "$TC_PIN_BRANCH" ] || [ "$branch_name" == "$TC_PIN_COMPAT_BRANCH" ]; }; then
+    [ -n "$TC_PIN_ERROR" ] && echo "ERROR: no TC commits for this message: the consumer log has the reason" && exit 1
+    pin_name=`echo $repo | tr 'a-z-' 'A-Z_'`
+    pin_mark=(-p "$TC_PIN_ENGINE $TC_PIN_STATE")
+    [ "$TC_PIN_STATE" == head ] && pin_mark=(-t)
+    if [ "$branch_name" != "$TC_PIN_BRANCH" ]; then
+        pin_name=COMPAT_$pin_name
+        pin_mark=(-t)
+    fi
+    pin_var=TC_PIN_$pin_name
+    [ -z "${!pin_var}" ] && echo "ERROR: the TC commits of this message have no $repo commit on $branch_name" && exit 1
     # the origin of a test case clone holds no account, and the account must not be written into it
     auth=()
     [ -n "$gitUser" ] && auth=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.https://${gitUser}:${gitPwd}@github.com/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/)
-    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -b $branch_name -s ${!pin_var} -p "$TC_PIN_ENGINE $TC_PIN_STATE"
+    env "${auth[@]}" ${CTP_HOME}/common/script/prepare_tc -r $repo -d "`git rev-parse --show-toplevel`" -b $branch_name -s ${!pin_var} "${pin_mark[@]}"
     rc=$?
     cd $curDir
     exit $rc

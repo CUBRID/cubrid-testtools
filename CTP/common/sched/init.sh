@@ -71,26 +71,52 @@ function analyzeMessageInfo() {
 }
 
 # Every TC checkout of the run, here and on the workers (run_git_update), takes the commits of this
-# one read, so a follow row that moves during the run cannot give two workers different TC.
+# one read, so a branch or a follow row that moves during the run cannot give two workers different TC.
 function exportTcPin() {
     local pin
-    # BUILD_SCENARIO_BRANCH_GIT comes from the sender's conf by minor version, not from the engine branch.
-    # The regular producer sends develop builds from store_01; feature builds are sent by hand from store_99.
-    [ "$BUILD_STORE_ID" == "store_01" ] && [ "$BUILD_SCENARIO_BRANCH_GIT" == "develop" ] || return 0
+    # SVN builds and some performance queues name no test case branch
+    [ -n "$BUILD_SCENARIO_BRANCH_GIT" ] || return 0
     export TC_PIN_BRANCH=$BUILD_SCENARIO_BRANCH_GIT
-    if ! pin=`${CTP_HOME}/common/script/read_tc_pin -b "$TC_PIN_BRANCH" -e "${BUILD_ID##*-}"`; then
+    # BUILD_SCENARIO_BRANCH_GIT comes from the sender's conf by minor version, not from the engine branch.
+    # The regular producer sends develop builds from store_01; store_99 holds the feature/* builds, which
+    # name no engine branch to find a row by, and generate_build_test.sh sends them as AUTO too.
+    # sender.sh (MANUAL) takes the branch head unless TC_SOURCE=pin.
+    if [ "$BUILD_STORE_ID" == "store_01" ] && [ "$BUILD_SCENARIO_BRANCH_GIT" == "develop" ] \
+        && { [ "$BUILD_GENERATE_MSG_WAY" != "MANUAL" ] || [ "$TC_SOURCE" == "pin" ]; }; then
+        pin=`${CTP_HOME}/common/script/read_tc_pin -b "$TC_PIN_BRANCH" -e "${BUILD_ID##*-}"`
+    else
+        pin=`${CTP_HOME}/common/script/read_tc_head -b "$TC_PIN_BRANCH"`
+    fi || {
         # run_git_update stops on this value, so tests that take no TC still run
         export TC_PIN_ERROR=1
         return 0
-    fi
-    echo "TC pin of BUILD_ID=$BUILD_ID:"
+    }
+    echo "TC commits of BUILD_ID=$BUILD_ID on $TC_PIN_BRANCH:"
     echo "$pin"
+    exportTcPinLines "" "$pin"
+    # compat S64 takes its test cases from the branch of the other build's server (run_compat_jdbc.sh, run_compat_cci.sh)
+    [ "${COMPAT_TEST_CATAGORY##*_}" == "S64" ] && [ -n "$COMPAT_BUILD_SCENARIO_BRANCH_GIT" ] \
+        && [ "$COMPAT_BUILD_SCENARIO_BRANCH_GIT" != "$TC_PIN_BRANCH" ] || return 0
+    export TC_PIN_COMPAT_BRANCH=$COMPAT_BUILD_SCENARIO_BRANCH_GIT
+    if ! pin=`${CTP_HOME}/common/script/read_tc_head -b "$TC_PIN_COMPAT_BRANCH"`; then
+        export TC_PIN_ERROR=1
+        return 0
+    fi
+    echo "TC commits of the compat server on $TC_PIN_COMPAT_BRANCH:"
+    echo "$pin"
+    exportTcPinLines COMPAT_ "`grep -v '^state ' <<<"$pin"`"
+}
+
+# exportTcPinLines <prefix> <"name value" lines>: exports TC_PIN_<prefix><NAME>=<value>
+function exportTcPinLines() {
+    local name value
     while read -r name value; do
-        name=`echo "$name" | tr 'a-z-' 'A-Z_'`
+        name=`echo "$1$name" | tr 'a-z-' 'A-Z_'`
         # anyone who can push to CUBRID/cubrid can write the table, and the values go into the scripts the workers run
-        # BRANCH and ERROR are the consumer's own TC_PIN_ variables, not columns
-        [[ $name =~ ^[A-Z_]+$ ]] && [[ $name != BRANCH ]] && [[ $name != ERROR ]] && [[ $value =~ ^[A-Za-z0-9._:-]+$ ]] && export "TC_PIN_$name=$value"
-    done <<<"$pin"
+        # BRANCH, COMPAT_BRANCH and ERROR are the consumer's own TC_PIN_ variables, not columns
+        [[ $name =~ ^[A-Z_]+$ ]] && [[ $name != BRANCH ]] && [[ $name != COMPAT_BRANCH ]] && [[ $name != ERROR ]] \
+            && [[ $value =~ ^[A-Za-z0-9._:-]+$ ]] && export "TC_PIN_$name=$value"
+    done <<<"$2"
 }
 
 # The CTP of a regression machine comes from grepo (upgrade.sh), and its zip records the commit it was cut from.

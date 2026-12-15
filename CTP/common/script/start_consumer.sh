@@ -161,7 +161,7 @@ function consumerTimer()
      typeName=$2
      timeStamp=`getTimeStamp`
      echo "++++++++ Message-${msgId} $typeName at $timeStamp ++++++++"
-     (cd $CURRENT_TOOL_HOME; "$JAVA_HOME/bin/java" -cp "./lib/cubridqa-scheduler.jar" com.navercorp.cubridqa.scheduler.consumer.ConsumerTimer $msgId $typeName)
+     (cd $CURRENT_TOOL_HOME; "$JAVA_HOME/bin/java" -cp "./lib/cubridqa-scheduler.jar" com.navercorp.cubridqa.scheduler.consumer.ConsumerTimer $msgId $typeName $3)
 }
 
 
@@ -527,7 +527,8 @@ do
 
 				consumerTimer $msgId "start"
 			
-				(cd ${CTP_HOME}; source ${CTP_HOME}/common/sched/init.sh $ser_site; grep "^TC_PIN_" $result >> ${CTP_HOME}/common/sched/status/$x; sh common/ext/${q_exec[$count]}.sh)
+				# msg_sended.tc_pin keeps the TC commits init.sh decided, for a QAHome rerun of this run
+				(cd ${CTP_HOME}; source ${CTP_HOME}/common/sched/init.sh $ser_site; grep "^TC_PIN_" $result >> ${CTP_HOME}/common/sched/status/$x; consumerTimer $msgId tcpin $result; sh common/ext/${q_exec[$count]}.sh)
 			
 				consumerTimer $msgId "stop"
 

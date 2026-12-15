@@ -38,13 +38,17 @@ start_consumer.sh (every consumer of the original queue)
   `MKEY_RERUN_CASE_COUNT`. The producer makes the token when it claims the request; qaresu keeps only
   its SHA-256 and the `msg_sended` copy has it masked. The consumer passes it to QAHome on curl's stdin,
   never on a command line.
-* Testcases: `run_git_update` takes them the way the original run did (CUBRIDQA-1740): a store_01
-  develop build takes the commits of its row in the TC pin table, which `init.sh` reads once per message
-  (`TC_PIN_*`, also passed to the shell / isolation test nodes); other builds take the branch head. A row still
-  moves while it is the top `follow` row, so when the original run read it then, a rerun can take TC fixes
-  merged after the original run. A build the table holds no row for (one from before the table) ends with an
-  error after 10 minutes. The case log names the source (`Testcases from`), and a missing case reads
-  `case not found at develop at the build's TC pin (<commit>)`.
+* Testcases: the rerun takes the TC commits the original run took (CUBRIDQA-1740). The consumer decides
+  them once per message in `init.sh` (`TC_PIN_*`, also passed to the shell / isolation test nodes): a
+  store_01 develop build takes its row in the TC pin table, every other message the head of its testcase
+  branch at that moment (`TC_PIN_STATE:head`; compat S64 also the head of the server's branch,
+  `TC_PIN_COMPAT_*`). It records them in `msg_sended.tc_pin`, and the producer puts them back into the
+  rerun message (CUBRIDQA-1797), so `init.sh` does not decide them again. A run without a record (one from
+  before the record, or before the column exists) decides them again at the rerun: a pin row still moves
+  while it is the top `follow` row and a branch head moves with every merge, so such a rerun can take TC
+  fixes merged after the original run. A develop build the table holds no row for ends with an error after
+  10 minutes. The case log names the source (`Testcases from`), and a missing case reads
+  `case not found at develop at the build's TC pin (<commit>)` or `… at the message's head`.
 * A pull request rerun (`MKEY_RERUN_TC_REF=refs/pull/<n>/head`, `MKEY_RERUN_TC_SHA`) updates the checkout
   as above, then fetches the pull request's head from the testcase repository through a temporary remote made
   the way `run_git_update` makes `auto_update_url` (the checkout's origin with `conf/common.conf`'s

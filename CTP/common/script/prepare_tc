@@ -27,7 +27,7 @@
 function usage()
 {
     cat <<USAGE
-Usage: prepare_tc -r <repo> -d <dir> -b <branch> [-e <engine commit> | -s <commit> [-p "<engine commit> <state>"]]
+Usage: prepare_tc -r <repo> -d <dir> -b <branch> [-e <engine commit> | -s <commit> [-p "<engine commit> <state>" | -t]]
 
 Checks out one test case repository of github.com/CUBRID and prints
     [checkout] <repo> @ <branch, commit, or pin <engine commit> follow|final> -> <40-hex HEAD>
@@ -41,6 +41,7 @@ Checks out one test case repository of github.com/CUBRID and prints
   -s  take this commit (40 hex) instead of the tip of -b
   -p  with -s: the TC pin row that gave -s, as its engine commit (40 hex) and its state (follow or final).
       The [checkout] line names the pin as with -e.
+  -t  with -s: -s is the head of -b, read once for the whole run (init.sh). The [checkout] line names -b.
 
 Exit status: 0 checked out, 1 failed, 75 the TC pin table has no row for the engine commit after 10 minutes
 USAGE
@@ -58,7 +59,8 @@ branch=
 engine=
 sha=
 pin_row=
-while getopts "r:d:b:e:s:p:" opt; do
+tip=
+while getopts "r:d:b:e:s:p:t" opt; do
     case $opt in
     r) repo=$OPTARG ;;
     d) dir=$OPTARG ;;
@@ -66,6 +68,7 @@ while getopts "r:d:b:e:s:p:" opt; do
     e) engine=$OPTARG ;;
     s) sha=$OPTARG ;;
     p) pin_row=$OPTARG ;;
+    t) tip=1 ;;
     *) usage >&2; exit 1 ;;
     esac
 done
@@ -76,12 +79,16 @@ if [ -n "$sha" ]; then
     [ -z "$engine" ] || fail "-s takes no -e"
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || fail "-s needs a 40-hex commit: $sha"
     chosen=$sha
-    if [ -n "$pin_row" ]; then
+    if [ -n "$tip" ]; then
+        [ -z "$pin_row" ] || fail "-t takes no -p"
+        chosen=$branch
+    elif [ -n "$pin_row" ]; then
         [[ $pin_row =~ ^[0-9a-f]{40}\ (follow|final)$ ]] || fail "-p needs \"<40-hex engine commit> follow|final\": $pin_row"
         chosen="pin $pin_row"
     fi
 else
     [ -z "$pin_row" ] || fail "-p needs -s"
+    [ -z "$tip" ] || fail "-t needs -s"
     [ -z "$engine" ] || [[ $engine =~ ^[0-9a-f]{7,40}$ ]] || fail "-e needs a 7 to 40 hex commit: $engine"
     chosen=$branch
     case $branch in

@@ -165,6 +165,8 @@ function rerun_compat_jdbc() {
     if [ "$kind" == "S64" ]; then
         RERUN_BRANCH=$COMPAT_BUILD_SCENARIO_BRANCH_GIT
         RERUN_LOCAL_BRANCH=${RERUN_BRANCH//\//_}
+        # prepare_tc keeps the "/" of the branch it checks out (TC_PIN_COMPAT_*, init.sh)
+        [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ] && RERUN_LOCAL_BRANCH=$RERUN_BRANCH
         RERUN_CHECKOUT_BRANCH=$RERUN_LOCAL_BRANCH
         rerun_log "testcases of ${RERUN_BRANCH} at its head (the ${server} server's branch, as the regular compat run)"
     fi

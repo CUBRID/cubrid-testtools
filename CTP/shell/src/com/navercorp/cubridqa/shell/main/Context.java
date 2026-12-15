@@ -119,6 +119,7 @@ public class Context {
 
         // to get msg id from environment variable
         putEnvVriableIntoMapByKey("MSG_ID");
+        setMsgId(System.getenv("MSG_ID"));
 
         if (this.envList.size() == 0) {
             isExecuteAtLocal = true;
