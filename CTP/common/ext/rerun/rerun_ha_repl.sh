@@ -151,9 +151,10 @@ function rerun_repl_family() {
     rerun_log "env(s): $(echo $envs)"
 
     # rerun conf (as run_<fam>.sh, plus the rerun overrides)
+    # testcase_remove_passed_dump_yn is dropped: rerun_repl_case_log publishes the dumps of every case, passed ones too
     rerun_conf_keep_envs "$conf" $envs
     rerun_conf_drop_keys "$conf" scenario testcase_exclude_from_file ha_sync_failure_resolve_mode test_category \
-        testcase_git_branch cubrid_download_url test_rebuild_env_yn
+        testcase_git_branch cubrid_download_url test_rebuild_env_yn testcase_remove_passed_dump_yn
     ini.sh "$conf" scenario "$stage_root/$repo/sql"
     ini.sh "$conf" ha_sync_failure_resolve_mode continue
     # deploy the message's build: with 'no' the harness would test whatever build the HA nodes already have
