@@ -165,9 +165,6 @@ public class RerunProducer {
     private static final Pattern TC_PIN_LINE =
             Pattern.compile("(TC_PIN_[A-Z_]+):([A-Za-z0-9._:/-]+)");
 
-    /** A row of the pin table (follow, final), or the branch head the consumer took (head). */
-    private static final Pattern TC_PIN_STATE = Pattern.compile("follow|final|head");
-
     private static final String TC_PIN_COMPAT = "TC_PIN_COMPAT_";
     // what run_rerun.sh accepts; a consumer drops any other message without telling QAHome
     private static final Pattern FEEDBACK_URL = Pattern.compile("https?://[A-Za-z0-9._:/-]+");
@@ -723,9 +720,10 @@ public class RerunProducer {
      * #TC_PIN_COLUMN}): none when nothing is recorded. A record the rerun cannot take as the
      * original run's testcases is refused: one whose read of the pin table failed ({@code
      * TC_PIN_ERROR}), or that is not for this message's branch, build or compat server branch, or
-     * that lacks a testcase commit or a follow/final/head state. A follow or final row names the
-     * build's engine commit; a head record (a build the table has no row for) names none. Reading
-     * the table again would test other testcases than the original run did.
+     * that lacks a testcase commit. A head record (a build the table has no row for) names no
+     * engine commit; any other state is a row of the pin table (follow, final, or a state edited by
+     * hand, which the consumer checks out with a warning) and names the build's engine commit.
+     * Reading the table again would test other testcases than the original run did.
      */
     static Properties tcPinKeys(String recorded, Properties original) {
         Properties keys = new Properties();
@@ -750,9 +748,9 @@ public class RerunProducer {
         if (!branch.equals(keys.getProperty("TC_PIN_BRANCH"))) {
             throw tcPinRefused(
                     "is for branch "
-                            + keys.getProperty("TC_PIN_BRANCH")
+                            + orNone(keys.getProperty("TC_PIN_BRANCH"))
                             + ", not the message's "
-                            + branch);
+                            + orNone(branch));
         }
         if (keys.containsKey("TC_PIN_ERROR")) {
             throw new IllegalStateException(
@@ -760,9 +758,6 @@ public class RerunProducer {
                             + " unknown, and a rerun would test others.");
         }
         String state = keys.getProperty("TC_PIN_STATE", "");
-        if (!TC_PIN_STATE.matcher(state).matches()) {
-            throw tcPinRefused("has no follow, final or head state");
-        }
         String buildId = original.getProperty(Constants.MSG_BUILD_ID, "");
         if (state.equals("head")) {
             // a build the pin table has no row for: the consumer took each branch head
@@ -790,9 +785,9 @@ public class RerunProducer {
             if (!server.equals(keys.getProperty(TC_PIN_COMPAT + "BRANCH"))) {
                 throw tcPinRefused(
                         "is for server branch "
-                                + keys.getProperty(TC_PIN_COMPAT + "BRANCH")
+                                + orNone(keys.getProperty(TC_PIN_COMPAT + "BRANCH"))
                                 + ", not the message's "
-                                + server);
+                                + orNone(server));
             }
             checkTcCommits(keys, TC_PIN_COMPAT + "CUBRID_TESTCASES");
         }
@@ -813,6 +808,11 @@ public class RerunProducer {
         if (commits == 0) {
             throw tcPinRefused("has no " + prefix + " commit");
         }
+    }
+
+    /** A value for a refusal QAHome shows: "none" for a missing or empty one. */
+    private static String orNone(String value) {
+        return value == null || value.trim().length() == 0 ? "none" : value;
     }
 
     private static IllegalStateException tcPinRefused(String problem) {
