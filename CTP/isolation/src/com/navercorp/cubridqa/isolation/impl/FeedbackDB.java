@@ -72,7 +72,7 @@ public class FeedbackDB implements Feedback {
         String os = context.getTestPlatform();
 
         sql =
-                "insert into shell_main(test_build, category, start_time, os, version) values(?, ?, ?, ?, ?)";
+                "insert into shell_main(test_build, category, start_time, os, version, msg_id) values(?, ?, ?, ?, ?, ?)";
 
         try {
             conn = ds.getConnection();
@@ -82,6 +82,8 @@ public class FeedbackDB implements Feedback {
             stmt.setTimestamp(3, d);
             stmt.setString(4, os);
             stmt.setString(5, context.getBuildBits());
+            // QAHome and a rerun find the run's message by it (init.sh exports MSG_ID)
+            stmt.setString(6, System.getenv("MSG_ID"));
             stmt.executeUpdate();
         } catch (Exception e) {
             e.printStackTrace();

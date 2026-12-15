@@ -26,7 +26,11 @@
 package com.navercorp.cubridqa.scheduler.consumer;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Properties;
@@ -57,7 +61,41 @@ public class ConsumerTimer {
         String typeOfTimer = args[1];
 
         ConsumerTimer cTimer = new ConsumerTimer();
+        if ("tcpin".equalsIgnoreCase(typeOfTimer.trim())) {
+            if (args.length > 2) {
+                cTimer.updateTcPinToDatabase(msgId, args[2]);
+            }
+            return;
+        }
         cTimer.updateTimeToDatabase(msgId, typeOfTimer);
+    }
+
+    /**
+     * msg_sended.tc_pin: the TC_PIN_<name>:<value> lines init.sh appended to the message file,
+     * joined by newlines. A QAHome rerun puts them back into its message, so it takes the TC
+     * commits of this run.
+     */
+    private void updateTcPinToDatabase(String msgId, String msgFile) throws IOException {
+        StringBuilder tcPin = new StringBuilder();
+        for (String line : Files.readAllLines(Paths.get(msgFile), StandardCharsets.ISO_8859_1)) {
+            if (line.startsWith("TC_PIN_")) {
+                tcPin.append(tcPin.length() == 0 ? "" : "\n").append(line.trim());
+            }
+        }
+        if (tcPin.length() == 0) {
+            return;
+        }
+        try (PreparedStatement stat =
+                getConnection()
+                        .prepareStatement("update msg_sended set tc_pin = ? where msg_id = ?")) {
+            stat.setString(1, tcPin.toString());
+            stat.setString(2, msgId.trim());
+            stat.executeUpdate();
+        } catch (Exception e) {
+            e.printStackTrace();
+        } finally {
+            close();
+        }
     }
 
     private void updateTimeToDatabase(String msgId, String typeOfTimer) {
@@ -130,7 +168,8 @@ public class ConsumerTimer {
 
     private static void showHelp() {
         System.out.println(
-                "Usage: java com.navercorp.cubridqa.scheduler.consumer.ConsumerTimer <start> <stop> <interrupted> MSGID");
+                "Usage: java com.navercorp.cubridqa.scheduler.consumer.ConsumerTimer MSGID <start|stop|interrupted>"
+                        + " | MSGID tcpin <message file>");
         System.out.println();
     }
 }

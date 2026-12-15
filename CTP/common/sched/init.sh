@@ -70,33 +70,75 @@ function analyzeMessageInfo() {
  	fi 
 }
 
-# On develop, TC is merged just before its engine change, so the engine commit time of the build
-# separates the TC of the engine changes in the build from the TC of the ones not yet merged.
-# Release branches merge TC backports after the engine, and store_99 holds manual builds,
-# so those take the latest TC.
-function exportBuildCommitTime() {
-    unset BUILD_COMMIT_TIME
-    [ "$BUILD_STORE_ID" == "store_01" ] && [ "$BUILD_SCENARIO_BRANCH_GIT" == "develop" ] || return 0
-    local hash=${BUILD_ID##*-}
-    local commit_date="" commit_time="" i
-    local auth=()
-    [ -n "$DAILYQA_GIT_USER" ] && auth=(--auth-no-challenge --user="$DAILYQA_GIT_USER" --password="$DAILYQA_GIT_PWD")
-    if [[ "$hash" =~ ^[0-9a-f]{7,40}$ ]]; then
-        for i in 1 2 3; do
-            # the 1st "date" is commit.author.date, the 2nd is commit.committer.date, the time it was merged
-            commit_date=`wget -q -t 1 -T 30 "${auth[@]}" -O - "https://api.github.com/repos/CUBRID/cubrid/commits?sha=${hash}&per_page=1" | grep -o '"date": *"[^"]*"' | sed -n 2p | cut -d '"' -f 4`
-            [ -n "$commit_date" ] && break
-            [ $i -lt 3 ] && sleep 30
-        done
-    fi
-    [ -n "$commit_date" ] && commit_time=`date -d "$commit_date" +%s`
-    if ! [[ "$commit_time" =~ ^[0-9]+$ ]]; then
-        echo "ERROR: engine commit time lookup failed: BUILD_ID=$BUILD_ID"
+# Every TC checkout of the run, here and on the workers (run_git_update), takes the commits of this
+# one read, so a branch or a follow row that moves during the run cannot give two workers different TC.
+function exportTcPin() {
+    local pin
+    # SVN builds and some performance queues name no test case branch
+    [ -n "$BUILD_SCENARIO_BRANCH_GIT" ] || return 0
+    export TC_PIN_BRANCH=$BUILD_SCENARIO_BRANCH_GIT
+    # BUILD_SCENARIO_BRANCH_GIT comes from the sender's conf by minor version, not from the engine branch.
+    # The regular producer sends develop builds from store_01; store_99 holds the feature/* builds, which
+    # name no engine branch to find a row by, and generate_build_test.sh sends them as AUTO too.
+    # sender.sh (MANUAL) takes the branch head unless TC_SOURCE=pin.
+    if [ "$BUILD_STORE_ID" == "store_01" ] && [ "$BUILD_SCENARIO_BRANCH_GIT" == "develop" ] \
+        && { [ "$BUILD_GENERATE_MSG_WAY" != "MANUAL" ] || [ "$TC_SOURCE" == "pin" ]; }; then
+        pin=`${CTP_HOME}/common/script/read_tc_pin -b "$TC_PIN_BRANCH" -e "${BUILD_ID##*-}"`
+    else
+        pin=`${CTP_HOME}/common/script/read_tc_head -b "$TC_PIN_BRANCH"`
+    fi || {
         # run_git_update stops on this value, so tests that take no TC still run
-        export BUILD_COMMIT_TIME=lookup_failed
+        export TC_PIN_ERROR=1
+        return 0
+    }
+    echo "TC commits of BUILD_ID=$BUILD_ID on $TC_PIN_BRANCH:"
+    echo "$pin"
+    exportTcPinLines "" "$pin"
+    # compat S64 takes its test cases from the head of the other build's server branch (run_compat_jdbc.sh,
+    # run_compat_cci.sh), also when that branch has the build's name; a QAHome rerun needs these lines then too
+    [ -n "$COMPAT_BUILD_SCENARIO_BRANCH_GIT" ] || return 0
+    export TC_PIN_COMPAT_BRANCH=$COMPAT_BUILD_SCENARIO_BRANCH_GIT
+    if ! pin=`${CTP_HOME}/common/script/read_tc_head -b "$TC_PIN_COMPAT_BRANCH"`; then
+        export TC_PIN_ERROR=1
         return 0
     fi
-    export BUILD_COMMIT_TIME=$commit_time
+    echo "TC commits of the compat server on $TC_PIN_COMPAT_BRANCH:"
+    echo "$pin"
+    exportTcPinLines COMPAT_ "`grep -v '^state ' <<<"$pin"`"
+}
+
+# exportTcPinLines <prefix> <"name value" lines>: exports TC_PIN_<prefix><NAME>=<value>
+function exportTcPinLines() {
+    local name value
+    while read -r name value; do
+        name=`echo "$1$name" | tr 'a-z-' 'A-Z_'`
+        # anyone who can push to CUBRID/cubrid can write the table, and the values go into the scripts the workers run
+        # BRANCH, COMPAT_BRANCH and ERROR are the consumer's own TC_PIN_ variables, not columns
+        [[ $name =~ ^[A-Z_]+$ ]] && [[ $name != BRANCH ]] && [[ $name != COMPAT_BRANCH ]] && [[ $name != ERROR ]] \
+            && [[ $value =~ ^[A-Za-z0-9._:-]+$ ]] && export "TC_PIN_$name=$value"
+    done <<<"$2"
+}
+
+# A message sent by hand can carry TC_PIN_ lines, and the workers put TC_PIN_* unquoted into the scripts they run.
+# analyzeMessageInfo splits a line at its spaces, so TC_PIN_* are set again from the lines that pass.
+function dropUnsafeTcPin() {
+    local safe='^TC_PIN_[A-Z_]+:[A-Za-z0-9._:/-]+$' line
+    unset ${!TC_PIN_@}
+    if grep '^TC_PIN_' $result | grep -qvE "$safe"; then
+        grep '^TC_PIN_' $result | grep -vE "$safe" | sed 's/^/[warn] dropped from the message: /'
+        # the run copies the TC_PIN_ lines to its status file, which the continue mode exports
+        sed -i -E "\#^TC_PIN_#{\#$safe#!d}" $result
+    fi
+    for line in `grep -E "$safe" $result`; do
+        export "${line%%:*}=${line#*:}"
+    done
+}
+
+# The CTP of a regression machine comes from grepo (upgrade.sh), and its zip records the commit it was cut from.
+function printCtpCheckout() {
+    local branch=${CTP_BRANCH_NAME:-master}
+    local sha=`unzip -p "${CTP_HOME}/.dailyqa/cubrid-testtools_${branch//\//_}_CTP.zip" QA_META.INF 2>/dev/null | sed -n 's/^sha1=//p'`
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] && echo "[checkout] cubrid-testtools @ grepo $branch -> $sha"
 }
 
 function getMsgValue() {
@@ -138,10 +180,13 @@ export DAILYQA_SSH_PWD_DEFAULT=`ini.sh conf/common.conf default_ssh_pwd`
 export DAILYQA_SSH_PORT_DEFAULT=`ini.sh conf/common.conf default_ssh_port`
 
 analyzeMessageInfo $1
-# the message keeps the first lookup for continue mode, and sender.sh PROPS can set it
-if ! grep -q "^BUILD_COMMIT_TIME:" $result; then
-    exportBuildCommitTime
-    [[ "$BUILD_COMMIT_TIME" =~ ^[0-9]+$ ]] && echo "BUILD_COMMIT_TIME:$BUILD_COMMIT_TIME" >> $result
+dropUnsafeTcPin
+printCtpCheckout
+# the message keeps the first read, a failed one too, so the table is read once per message.
+# A pull request rerun and a fix rerun check out QAHome's commit instead (rerun_init).
+if ! grep -q "^TC_PIN_BRANCH:" $result && [ -z "$MKEY_RERUN_TC_REF" ] && [ "$MKEY_RERUN_FIX" != "Y" ]; then
+    exportTcPin
+    [ -n "$TC_PIN_BRANCH" ] && env | grep '^TC_PIN_' | sed 's/=/:/' >> $result
 fi
 export -f getMsgValue
 export -f runAction
