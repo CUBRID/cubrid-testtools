@@ -1280,11 +1280,29 @@ if [ ! -d "\$d" ]; then echo "RERUN_ERROR=testcase checkout \$d does not exist";
 EOF
     # the [checkout] line check needs the CTP there to be as new as this one: upgrade it first, as shell
     # (DeployOneNode.addUpgradeCtpCommands) and isolation do before their test case update. Not this consumer's own.
+    # upgrade.sh always exits 0, so its outcome is read from what it printed. An upgrade cut at its limit or by a
+    # cancel may have left files half-written (UpgradeMain rewrites them in place): the env is dropped then. Its
+    # process group is in $W/git.pgid meanwhile (exec: timeout leads its own group), so a cancel stops it.
     [ "$id" != "local" ] && cat >> "$f" <<EOF
 if [ -n "\$CTP_HOME" ]; then
     export CTP_BRANCH_NAME=$(printf %q "${CTP_BRANCH_NAME:-master}") CTP_SKIP_UPDATE=$(printf %q "${CTP_SKIP_UPDATE:-1}")
-    (cd "\$CTP_HOME" && chmod u+x ./common/script/upgrade.sh ./bin/ini.sh && timeout -k 30 600 ./common/script/upgrade.sh) > "\$W/ctp_upgrade.log" 2>&1 < /dev/null
+    (cd "\$CTP_HOME" && chmod u+x ./common/script/upgrade.sh ./bin/ini.sh && exec timeout -k 30 600 ./common/script/upgrade.sh) > "\$W/ctp_upgrade.log" 2>&1 < /dev/null &
+    echo \$! > "\$W/git.pgid"
+    wait \$!
+    urc=\$?
+    rm -f "\$W/git.pgid"
+    grep -E '^\[ERROR\]|Exception' "\$W/ctp_upgrade.log" | head -n 10
     tail -n 5 "\$W/ctp_upgrade.log"
+    if [ \$urc -ge 124 ]; then
+        echo "RERUN_ERROR=CTP upgrade on the node was stopped (status \$urc, limit 600s): its CTP may be half-written"
+        exit 0
+    elif grep -q 'SKIP TO UPDATE' "\$W/ctp_upgrade.log"; then
+        echo "CTP upgrade: skipped by upgrade.sh (CTP_SKIP_UPDATE=\$CTP_SKIP_UPDATE)"
+    elif [ \$urc -ne 0 ] || grep -qE '^\[ERROR\]|Exception' "\$W/ctp_upgrade.log"; then
+        echo "CTP upgrade: reported errors (exit status \$urc), going on with the node's CTP"
+    else
+        echo "CTP upgrade: done (CTP_BRANCH_NAME=\$CTP_BRANCH_NAME)"
+    fi
 fi
 EOF
     cat >> "$f" <<EOF

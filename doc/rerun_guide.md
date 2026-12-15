@@ -78,6 +78,11 @@ start_consumer.sh (every consumer of the original queue)
   only with the digest of what it handed out, so a consumer with an older CTP cannot report the case as it is
   (its ERROR, which says nothing about the fix, is taken). A PASS or FAIL that QAHome refuses is reported
   again as ERROR with QAHome's reason, so the case shows why it has no verdict.
+* Test nodes (shell, isolation): before a node updates its testcases, its CTP is upgraded the way a normal run's
+  deploy does it (`upgrade.sh` with the consumer's `CTP_BRANCH_NAME` and `CTP_SKIP_UPDATE`, else `master` and `1`).
+  The batch's `setup/git_update_env_<id>.log` says whether the upgrade was done, skipped by `upgrade.sh`, or
+  reported errors (then the rerun goes on with the node's CTP), with its `[ERROR]` lines. An upgrade cut at its
+  limit (600 s) or by a cancel may have left files half-written, so that env is dropped (CUBRIDQA-1798).
 * sql family: only the requested cases are staged and run, on a new database. The cases that ran before one in
   the daily run do not run, so a failure caused by what they left (tables, users, parameters) may not reproduce;
   each case log says so. A medium file of an order-dependent directory (`_07_mc_dep`, `_08_mc_ind`:
