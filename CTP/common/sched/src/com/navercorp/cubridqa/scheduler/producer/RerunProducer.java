@@ -780,17 +780,13 @@ public class RerunProducer {
         }
         checkTcCommits(keys, "TC_PIN_CUBRID_TESTCASES");
         // a compat S64 run takes its testcases from the old server's branch; init.sh records that
-        // branch's commits only when it is not the build's own branch
+        // branch's commits whenever the message names it, also when it is the build's own branch
         String server = original.getProperty("COMPAT_BUILD_SCENARIO_BRANCH_GIT", "").trim();
-        boolean needed =
-                server.length() > 0
-                        && !server.equals(branch)
-                        && original.getProperty("COMPAT_TEST_CATAGORY", "").trim().endsWith("_S64");
         boolean compat = false;
         for (String name : keys.stringPropertyNames()) {
             compat |= name.startsWith(TC_PIN_COMPAT);
         }
-        if (needed || compat) {
+        if (server.length() > 0 || compat) {
             if (!server.equals(keys.getProperty(TC_PIN_COMPAT + "BRANCH"))) {
                 throw tcPinRefused(
                         "is for server branch "
