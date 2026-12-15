@@ -31,8 +31,10 @@ start_consumer.sh (every consumer of the original queue)
 ```
 * The rerun message is a copy of the message that started the original run: same build package,
   build type, `MKEY_CONFIG` and testcase branch. The original is the run's own message when the run
-  recorded it (`resultstat.qacomment`, sql family), else the message consumed last before the run ended,
-  so a later manual resend is not taken for it. It must come from a queue of the run's platform (a queue
+  recorded it (`resultstat.qacomment` for the sql family, `msg_id` of `shell_main` for shell and isolation,
+  of `ha_repl_main` and `cdc_repl_main` for ha_repl and cdc_repl; the sql_by_cci harness records none), else the message consumed last before the
+  run ended, so a later manual resend is not taken for it; the producer log says when the TC pin comes from
+  such a message. It must come from a queue of the run's platform (a queue
   name with `WIN` or `AIX` serves that platform, any other Linux); without one the request is an error. Its `BUILD_GENERATE_MSG_WAY` is `RERUN` and it carries
   `MKEY_RERUN_BATCH_ID`, `MKEY_RERUN_TOKEN`, `MKEY_RERUN_FEEDBACK_URL`, `MKEY_RERUN_LOG_DIR`,
   `MKEY_RERUN_CASE_COUNT`. The producer makes the token when it claims the request; qaresu keeps only
@@ -44,8 +46,12 @@ start_consumer.sh (every consumer of the original queue)
   branch at that moment (`TC_PIN_STATE:head`; compat S64 also the head of the server's branch,
   `TC_PIN_COMPAT_*`, which every checkout of that branch takes, also when it has the build's branch name).
   It records them in `msg_sended.tc_pin`, and the producer puts them back into the
-  rerun message (CUBRIDQA-1797), so `init.sh` does not decide them again. A run without a record (one from
-  before the record, or before the column exists) decides them again at the rerun: a pin row still moves
+  rerun message (CUBRIDQA-1797), so `init.sh` does not decide them again. A record the rerun cannot take as
+  the original run's testcases ends the request with an error: a failed read of the pin table
+  (`TC_PIN_ERROR`), another branch, build or compat server branch than the message's (a `head` record names no
+  engine commit, a pin row the build's), or no 40-digit testcase commit (a compat message also needs its `TC_PIN_COMPAT_*` lines). A
+  run without a record (one from before the record, or before the column exists; the producer log says
+  `no TC pin recorded`) decides them again at the rerun: a pin row still moves
   while it is the top `follow` row and a branch head moves with every merge, so such a rerun can take TC
   fixes merged after the original run. A develop build the table holds no row for ends with an error after
   10 minutes. The case log names the source (`Testcases from`), and a missing case reads
