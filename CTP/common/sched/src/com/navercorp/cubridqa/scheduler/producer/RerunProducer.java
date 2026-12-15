@@ -313,10 +313,29 @@ public class RerunProducer {
         // A normal rerun takes the testcases the original run took: the TC pin its consumer
         // recorded, not a new read of the pin table, whose follow row may have moved since
         // (CUBRIDQA-1797). A pull request or fix rerun checks out its own commit, as before.
-        Properties tcPin =
-                batch.tcRef == null && !fix
-                        ? tcPinKeys(recordedTcPin(db, original), original.props)
-                        : new Properties();
+        Properties tcPin = new Properties();
+        if (batch.tcRef == null && !fix) {
+            tcPin = tcPinKeys(recordedTcPin(db, original), original.props);
+            if (tcPin.isEmpty()) {
+                log(
+                        "batch "
+                                + batch.id
+                                + ": no TC pin recorded for "
+                                + original.msgId
+                                + " ("
+                                + original.how
+                                + "), so the consumer decides the testcases again");
+            } else if (!original.own) {
+                log(
+                        "batch "
+                                + batch.id
+                                + ": the TC pin is that of "
+                                + original.msgId
+                                + " ("
+                                + original.how
+                                + "), not of a message the run recorded");
+            }
+        }
 
         String queue = queuePrefix + original.queue;
         Message message =
@@ -539,7 +558,8 @@ public class RerunProducer {
      *
      * <ol>
      *   <li>the run's own message, when the run recorded it ({@code resultstat.qacomment} for the
-     *       sql family);
+     *       sql family, the main table's {@code msg_id} for shell, isolation, ha_repl and
+     *       cdc_repl);
      *   <li>the message consumed last before the run ended ({@code verify_main.test_time}): a
      *       resent message started later belongs to a later run;
      *   <li>the newest consumed message, then the newest one.
@@ -557,6 +577,7 @@ public class RerunProducer {
             Original own = messageByMsgId(db, batch, runMsgId, platform);
             if (own != null) {
                 own.how = "the run's own message";
+                own.own = true;
                 return own;
             }
         }
@@ -758,13 +779,18 @@ public class RerunProducer {
             }
         }
         checkTcCommits(keys, "TC_PIN_CUBRID_TESTCASES");
-        // only compat S64 messages name the old server's branch, whose testcases the run took
+        // a compat S64 run takes its testcases from the old server's branch; init.sh records that
+        // branch's commits only when it is not the build's own branch
         String server = original.getProperty("COMPAT_BUILD_SCENARIO_BRANCH_GIT", "").trim();
+        boolean needed =
+                server.length() > 0
+                        && !server.equals(branch)
+                        && original.getProperty("COMPAT_TEST_CATAGORY", "").trim().endsWith("_S64");
         boolean compat = false;
         for (String name : keys.stringPropertyNames()) {
             compat |= name.startsWith(TC_PIN_COMPAT);
         }
-        if (server.length() > 0 || compat) {
+        if (needed || compat) {
             if (!server.equals(keys.getProperty(TC_PIN_COMPAT + "BRANCH"))) {
                 throw tcPinRefused(
                         "is for server branch "
@@ -948,14 +974,29 @@ public class RerunProducer {
         return true;
     }
 
-    /** The message id the run recorded, if any: the sql family keeps it in resultstat.qacomment. */
+    /**
+     * The message id the run recorded, if any: the sql family keeps it in resultstat.qacomment;
+     * shell, isolation, ha_repl and cdc_repl in their main table's msg_id (filled since
+     * CUBRIDQA-1740), so a rerun takes that run's own TC pin.
+     */
     private String runMessageId(Connection db, Batch batch) {
-        if (!"resultstat".equalsIgnoreCase(batch.srcTb) || batch.srcId <= 0) {
+        String table = batch.srcTb == null ? "" : batch.srcTb.toLowerCase(java.util.Locale.ROOT);
+        String sql;
+        if (table.equals("resultstat")) {
+            sql = "SELECT qacomment FROM resultstat WHERE id = ?";
+        } else if (table.equals("shell_main")
+                || table.equals("ha_repl_main")
+                || table.equals("cdc_repl_main")) {
+            sql = "SELECT msg_id FROM " + table + " WHERE main_id = ?";
+        } else {
+            return null;
+        }
+        if (batch.srcId <= 0) {
             return null;
         }
         PreparedStatement ps = null;
         try {
-            ps = db.prepareStatement("SELECT qacomment FROM resultstat WHERE id = ?");
+            ps = db.prepareStatement(sql);
             ps.setInt(1, batch.srcId);
             ResultSet rs = ps.executeQuery();
             String value = rs.next() ? rs.getString(1) : null;
@@ -1392,5 +1433,7 @@ public class RerunProducer {
         Timestamp consumeStart;
         /** Which rule picked it, for the log. */
         String how;
+        /** The run recorded it as its own message (not a guess among candidates). */
+        boolean own;
     }
 }
