@@ -282,6 +282,9 @@ function cubrid_ha_start {
 		rexec $host -c "cubrid hb start"
 	done
 
+	# wait until the master is active: a to-be-active master rejects updates (as wait_for_active of ha_common.sh does)
+	check_with_loop 120 "cubrid changemode hatestdb@localhost" "current HA running mode is active" true
+
 	cubrid hb status
 }
 
