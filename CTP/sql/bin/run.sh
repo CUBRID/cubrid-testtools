@@ -54,6 +54,7 @@ test_data_file=""
 interface_type=""
 alias ini="sh ${CTP_HOME}/bin/ini.sh"
 cci_urlproperty=""
+support_javasp=""
 
 function usage ()
 {
@@ -176,7 +177,7 @@ function do_init()
     if [ "${sql_interface_type}" ];then
          interface_type=${sql_interface_type}	
     fi
-
+    
     cci_urlproperty=`ini -s sql ${config_file_main} cci_urlproperty`
     support_javasp=`echo $(cubrid | grep -w javasp) | awk '{if($1=="javasp") {print "yes"} else {print "no"}}'`
     
@@ -301,6 +302,15 @@ function config_cubrid_without_ha()
 {
      build_ver_type=""
      cubrid_conf_para=`ini -s "sql/cubrid.conf" --separator="||" ${config_file_main}`
+
+     # [CBRD-26220] In CUBRID 11.5+, the java_stored_procedure parameters are identical to PL,
+     # no longer documented, and marked as DEPRECATED. 
+     # Therefore, they are filtered out in CTP for 11.5+.
+     if [ "${cubrid_ver_p1}" -gt 11 ] || { [ "${cubrid_ver_p1}" -eq 11 ] && [ "${cubrid_ver_p2}" -ge 5 ]; }; then
+        echo "Filtering out deprecated parameters for CUBRID 11.5+"
+        cubrid_conf_para=`echo "$cubrid_conf_para" | sed 's/java_stored_procedure=[^|]*||*//g' | sed 's/||*$//'`
+     fi
+
      if [ "$cubrid_conf_para" ];then
      	ini -s common -u "${cubrid_conf_para}" $CUBRID/conf/cubrid.conf
      fi
@@ -455,6 +465,13 @@ function stop_db()
          cubrid server stop $1 2>&1 > /dev/null
      fi
 
+     jcnt=`cat $CUBRID/conf/cubrid.conf | grep -v "#" | grep java_stored_procedure | grep -E 'on|yes' | wc -l`
+     if [ $support_javasp == "yes" -a $jcnt -gt 0 ]
+     then
+          cubrid javasp stop $1 2>&1 >> $log_filename
+          echo "stop javasp database $1"
+     fi
+
      sleep 2
      cubrid service stop 2>&1 > /dev/null
 }
@@ -517,6 +534,14 @@ function start_db()
      else
          cubrid server start $1 2>&1 >> $log_filename
      fi
+     
+     jcnt=`cat $CUBRID/conf/cubrid.conf | grep -v "#" | grep java_stored_procedure | grep -E 'on|yes' | wc -l`     
+     if [ $support_javasp == "yes" -a $jcnt -gt 0 ]
+     then
+          cubrid javasp start $1 2>&1 >> $log_filename
+          echo "start javasp database $1"
+     fi     
+     
      sleep 2
 }
 
@@ -657,9 +682,17 @@ function do_configure()
   		db_charset="ko_KR.euckr"
      	else
   		db_charset="en_US.iso88591"
-          fi
+        fi
      fi 
-     
+
+     # [CUBRIDQA-1287] Change the charset of the 'basic' database used in SQL tests
+     # from iso88591 to utf8 starting from version 11.5+
+     if [ "${scenario_category}" = "sql" ] || [ "${scenario_category}" = "sql_by_cci" ]; then
+        if [ "${cubrid_ver_p1}" -gt 11 ] || { [ "${cubrid_ver_p1}" -eq 11 ] && [ "${cubrid_ver_p2}" -ge 5 ]; }; then
+           db_charset="en_US.utf8"
+        fi
+     fi
+
      LD_LIBRARY_PATH=$LD_LIBRARY_PATH
   
      java_version=`file $JAVA_HOME/bin/java|grep 64-bit|wc -l`
@@ -708,13 +741,10 @@ function do_test()
      curDir=`pwd`
      #start  server
      start_db $db_name
- 
      #start broker
      restart_broker
- 
      #check status
      check_status $db_name
- 
      CPLIB=$CTP_HOME/sql/lib
      CPCLASSES=""
      separator=":"
@@ -739,7 +769,6 @@ function do_test()
          fi
      fi
      
-     
      if [ -z "$testcase_exclude_file" ];then
         javaArgs="${scenario_repo_root}?db=${db_name}_qa"
      else
@@ -762,7 +791,12 @@ function do_test()
      elif [ "$interface_type" == "cci" ];then
 	  port=`ini -s "%BROKER1"  $CUBRID/conf/cubrid_broker.conf BROKER_PORT`
 	  resultFolder="schedule_cdriver_${os_type}_${scenario_alias}_`date +"%Y%m%d%H%M%S"`_${cubrid_ver}_${cubrid_bits}"
+	  ccqt_start_ms=$(date +%s%3N)
+	  # the <reset> items that cqt runs before every file, so that sql_by_cci resets the same system parameters
+	  export CCQT_TEST_CONFIG_FILE=${CTP_HOME}/sql/configuration/test_config/${jdbc_config_file_ext:-test_default.xml}
 	  $CTP_HOME/sql_by_cci/ccqt $port $db_name ${scenario_alias} ${resultFolder} ${scenario_repo_root} $CTP_HOME ${cci_urlproperty} 2>&1 | tee -a $log_filename 
+	  ccqt_end_ms=$(date +%s%3N)
+	  "$JAVA_HOME/bin/java" -classpath "${CLASSPATH}${separator}${CPCLASSES}" com.navercorp.cubridqa.cqt.console.util.CciJunitXml "$CTP_HOME/result/sql_by_cci/${resultFolder}" "${scenario_repo_root}" ${scenario_category} ${cubrid_bits}bit "${cubrid_ver}" "${log_filename%.log}" $ccqt_start_ms $ccqt_end_ms 2>&1 | tee -a $log_filename
 	  cd $curDir
 	  
      else   

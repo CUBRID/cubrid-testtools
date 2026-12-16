@@ -1,0 +1,67 @@
+#!/bin/bash
+# 
+# Copyright (c) 2016, Search Solution Corporation. All rights reserved.
+# 
+# Redistribution and use in source and binary forms, with or without 
+# modification, are permitted provided that the following conditions are met:
+# 
+#   * Redistributions of source code must retain the above copyright notice, 
+#     this list of conditions and the following disclaimer.
+# 
+#   * Redistributions in binary form must reproduce the above copyright 
+#     notice, this list of conditions and the following disclaimer in 
+#     the documentation and/or other materials provided with the distribution.
+# 
+#   * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products 
+#     derived from this software without specific prior written permission.
+# 
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, 
+# INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE 
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, 
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR 
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+# WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE 
+# USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+#
+
+# Usage: strip_unsupported_conf_params <conf file> [build id]
+#
+# Removes the cubrid parameters that the build under test does not know from a runtime conf.
+# CUBRID refuses a cubrid.conf that has an unknown parameter (PRM_ERR_UNKNOWN_PARAM), so a
+# template shared by every branch can carry a newer parameter only if it is dropped here for
+# older builds. The build id defaults to $BUILD_ID of the test message (e.g. 11.5.0.3235-9fddbdc).
+# A key matches with any prefix (default.cubrid.<name>, env.<id>.cubrid.<name>, ...) and in any case,
+# as CUBRID looks parameter names up case-insensitively (prm_find).
+#
+# Only major.minor is compared. A build of the same major.minor made before the parameter was added
+# (e.g. 11.5 develop builds before ha_enable_replication_option, or a feature branch cut before that
+# merge) keeps the line and its server refuses cubrid.conf; remove the line from the template by hand
+# for such a run. The installed build cannot be checked instead: the harness installs it on the test
+# nodes, and 'cubrid paramdump' does not print hidden parameters.
+
+# <parameter name> <first major.minor that has it>
+PARAMS_SINCE="
+ha_enable_replication_option 11.5
+"
+
+conf=$1
+build=${2:-$BUILD_ID}
+if [ ! -f "$conf" ]; then
+    exit 0
+fi
+ver=`echo "$build" | grep -oE '^[0-9]+\.[0-9]+'`
+if [ -z "$ver" ]; then
+    echo "[WARN] strip_unsupported_conf_params: unknown build id '$build', ${conf##*/} is kept as is"
+    exit 0
+fi
+
+echo "$PARAMS_SINCE" | while read name since; do
+    if [ -z "$name" ]; then
+        continue
+    fi
+    oldest=`printf '%s\n%s\n' "$since" "$ver" | sort -t. -k1,1n -k2,2n | head -1`
+    if [ "$oldest" != "$since" ] && grep -qiE "\.${name}[[:space:]]*=" "$conf"; then
+        sed -i "/\.${name}[[:space:]]*=/Id" "$conf"
+        echo "[INFO] removed ${name} from ${conf##*/}: build ${build} is older than ${since}"
+    fi
+done

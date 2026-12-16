@@ -187,36 +187,67 @@ function config_cci_test_environment()
         miner_v=`echo $the1st |awk -F '.' '{print $2}'`
         the3st=${main_v}"."${miner_v}
 
-        #config file in lib folder
-        cd $CUBRID/lib
-        rm libcascci.*
-        cp -d ${CUBRID}_${dirver_bk}/lib/libcascci.* .
-        exactfile=`find . -type f -name "libcascci.so.*" |uniq|sort -r| head -n 1`
-        if [ ! -e libcascci.so ]
+        #CBRD-23843 (dblink) : The current version of libcascci.so should not be removed because the libcubridsa has to link it. 
+        #server binaries (cub_server, cub_cas, ...) are linked to the server's own libcascci,
+        #so keep it and only point libcascci.so (link time) and the driver's soname (run time) to the driver.
+        #resolve the driver library to the real file, since libcascci in lib/ may be a relative link to ../cci/lib.
+        drv_lib=`find ${CUBRID}_${dirver_bk}/lib ${CUBRID}_${dirver_bk}/cci/lib -name "libcascci.so*" 2>/dev/null | xargs -r readlink -f | sort -u | head -n 1`
+        if [ ! -f "$drv_lib" ]
         then
-          ln -s $exactfile libcascci.so
-        fi  
-        
-        if [ ! -e libcascci.so.${the1st} ]
-        then
-          ln -s $exactfile libcascci.so.${the1st}
+          echo "[ERROR]: cannot find cci driver library under ${CUBRID}_${dirver_bk}"
+          cd $curDir
+          return 1
+        else
+          drv_dir=$CUBRID/cci/driver
+          rm -rf $drv_dir
+          mkdir -p $drv_dir
+          cp $drv_lib $drv_dir/
+          drv_file=$drv_dir/${drv_lib##*/}
+          #readelf (binutils) fails if it is missing; a library without SONAME is still valid since it is linked as libcascci.so
+          drv_dyn=`readelf -d $drv_file 2>&1`
+          if [ $? -ne 0 ]
+          then
+            echo "[ERROR]: cannot read dynamic section of $drv_file (readelf missing or failed): $drv_dyn"
+            cd $curDir
+            return 1
+          fi
+          drv_soname=`echo "$drv_dyn" | grep SONAME | sed 's/.*\[\(.*\)\]/\1/'`
+
+          #config file in lib folder
+          cd $CUBRID/lib
+          ln -sfn $drv_file libcascci.so
+          if [ "$drv_soname" ] && [ "$drv_soname" != "libcascci.so" ]
+          then
+            if [ -e $drv_soname ]
+            then
+              echo "[WARN]: driver soname $drv_soname is the same as server's, server will use driver's libcascci"
+            fi
+            ln -sfn $drv_file $drv_soname
+          fi
         fi
-        
-        if [ ! -e libcascci.so.${the2nd} ]
-        then
-          ln -s $exactfile libcascci.so.${the2nd}
-        fi
-        
-        if [ ! -e libcascci.so.${the3st} ]
-        then
-          ln -s $exactfile libcascci.so.${the3st}
-        fi
-        
+
         #config include file
+        #copy cas_cci.h with the local headers it includes recursively (e.g. compat_dbtran_def.h, broker_cas_error.h since 11.x)
         cd $CUBRID/include
         rm -f cas_cci.h cas_error.h
-        cp ${CUBRID}_${dirver_bk}/include/cas_cci.h .
-        cp ${CUBRID}_${dirver_bk}/include/cas_error.h .
+        drv_inc=${CUBRID}_${dirver_bk}/include
+        hdrs="cas_cci.h cas_error.h"
+        copied=" "
+        while [ "$hdrs" ]
+        do
+          next_hdrs=""
+          for h in $hdrs
+          do
+            [ -f $drv_inc/$h ] || continue
+            case "$copied" in *" $h "*) continue ;; esac
+            rm -f $h
+            cp -L $drv_inc/$h .
+            copied="$copied$h "
+            next_hdrs="$next_hdrs `grep '^#include *"' $drv_inc/$h | sed 's/.*"\(.*\)".*/\1/'`"
+          done
+          hdrs=$next_hdrs
+        done
+        echo "copied driver headers:$copied"
 	
         #save driver and server info
         echo "CCI_Version=${the1st}" >$CUBRID/qa.conf
@@ -238,21 +269,24 @@ function config_jdbc_test_environment()
 	
         if [ "$num" ]
 	then
+		major_version=`echo ${num} | awk -F '.' '{print $1}'`
+		minor_version=`echo ${num} | awk -F '.' '{print $2}'`
+
 		#config file in jdbc folder
 		cd $CUBRID/jdbc
 		rm -f cubrid_jdbc.jar
 	
 		#copy test driver and create link
                 goToInstallationDirectory
-		cp ./CUBRID_${dirver_bk}/jdbc/JDBC-"${num}"-cubrid.jar $CUBRID/jdbc
+		cp ./CUBRID_${dirver_bk}/jdbc/cubrid_jdbc.jar $CUBRID/jdbc/${major_version}.${minor_version}_jdbc.jar
                 if [ $? -ne 0 ]
 	        then
-	            cp ./CUBRID_${dirver_bk}/jdbc/JDBC-"${num}".jar $CUBRID/jdbc
+	            cp ./CUBRID_${dirver_bk}/jdbc/JDBC-"${num}".jar $CUBRID/jdbc/${major_version}.${minor_version}_jdbc.jar
 	            cd $CUBRID/jdbc
-                    ln -s JDBC-"${num}".jar cubrid_jdbc.jar
+                    ln -s ${major_version}.${minor_version}_jdbc.jar cubrid_jdbc.jar
 	        else
                     cd $CUBRID/jdbc 
-	            ln -s JDBC-"${num}"-cubrid.jar cubrid_jdbc.jar
+	            ln -s ${major_version}.${minor_version}_jdbc.jar cubrid_jdbc.jar
 	        fi
     else
         echo "You are missing driver version!!"
@@ -523,6 +557,31 @@ EOF
     . ~/.cubrid.sh
     rm $buildFile
     cd $curDir
+
+    if [ -e "$CUBRID/cci" ]
+    then
+        cpCCIDriver
+    fi
+
+}
+
+function cpCCIDriver()
+{
+    cci_header=(`find $CUBRID/cci -name "*.h"`)
+    cci_lib=(`find $CUBRID/cci -name "libcascci*"`)
+
+    for header_list in ${cci_header[@]}; do
+        filename=`basename "${header_list}"`
+        rm -rf $CUBRID/include/${filename}
+        cp -rf ${header_list} $CUBRID/include/
+    done
+
+    for lib_list in ${cci_lib[@]}; do
+        filename=`basename "${lib_list}"`
+        rm -rf $CUBRID/lib/${filename}
+        cp -rf ${lib_list} $CUBRID/lib/
+    done
+
 }
 
 
@@ -540,7 +599,7 @@ function close_shard_service()
 
 function config_test_environment()
 {
-       config_cci_test_environment $1
+       config_cci_test_environment $1 || return 1
        config_jdbc_test_environment $1
 }
 

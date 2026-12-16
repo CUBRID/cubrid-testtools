@@ -33,40 +33,40 @@
 
 	<target name="compile" depends="init" description="compile the source ">
 		<!-- Compile the java code from ${src} into ${build} -->
-		<javac target="1.6" source="1.6"  includeantruntime="false" srcdir="common/src" destdir="${build}">			
+		<javac target="1.8" source="1.8"  includeantruntime="false" srcdir="common/src" destdir="${build}">			
 			<!--<compilerarg value="-Xlint:unchecked"/>-->
 			<classpath refid="libs" />
 		</javac>
-		<javac target="1.6" source="1.6"  includeantruntime="false" srcdir="sql/src" destdir="${build}">
+		<javac target="1.8" source="1.8"  includeantruntime="false" srcdir="sql/src" destdir="${build}">
 			<!--<compilerarg value="-Xlint:unchecked"/>-->
 			<classpath refid="libs" />
 		</javac>
-		<javac target="1.6" source="1.6"  includeantruntime="false" srcdir="common/sched/src" destdir="${build}">
+		<javac target="1.8" source="1.8"  includeantruntime="false" srcdir="common/sched/src" destdir="${build}">
 			<!--<compilerarg value="-Xlint:unchecked"/>-->
 			<classpath refid="libs" />
 		</javac>
-		<javac target="1.6" source="1.6"  includeantruntime="false" srcdir="shell/src" destdir="${build}">
+		<javac target="1.8" source="1.8"  includeantruntime="false" srcdir="shell/src" destdir="${build}">
 			<!--<compilerarg value="-Xlint:unchecked"/>-->
 			<classpath refid="libs" />
 		</javac>
-		<javac target="1.6" source="1.6"  includeantruntime="false" srcdir="isolation/src" destdir="${build}">
+		<javac target="1.8" source="1.8"  includeantruntime="false" srcdir="isolation/src" destdir="${build}">
 			<classpath refid="libs" />
 		</javac>
-		<javac target="1.6" source="1.6"  includeantruntime="false" srcdir="ha_repl/src" destdir="${build}">
+		<javac target="1.8" source="1.8"  includeantruntime="false" srcdir="ha_repl/src" destdir="${build}">
 			<classpath refid="libs" />
 		</javac>
-		<javac target="1.6" source="1.6"  includeantruntime="false" srcdir="shell/init_path/commonforjdbc_src" destdir="${build}">
+		<javac target="1.8" source="1.8"  includeantruntime="false" srcdir="shell/init_path/commonforjdbc_src" destdir="${build}">
 		</javac>
 	</target>
 
 	<target name="clean">
 		<delete dir="${build}" />
-		<delete file="common/lib/cubridqa-common.jar" />
-		<delete file="common/sched/lib/cubridqa-scheduler.jar" />		
-		<delete file="sql/lib/cubridqa-cqt.jar" />		
-		<delete file="shell/lib/cubridqa-shell.jar" />
-		<delete file="isolation/lib/cubridqa-isolation.jar" />
-		<delete file="ha_repl/lib/cubridqa-ha_repl.jar" />
+		<delete dir="common/lib/cubridqa-common.jar" />
+		<delete dir="common/lib/cubridqa-scheduler.jar" />		
+		<delete dir="sql/lib/cubridqa-cqt.jar" />		
+		<delete dir="shell/lib/cubridqa-shell.jar" />
+		<delete dir="shell/lib/cubridqa-isolation.jar" />
+		<delete dir="shell/lib/cubridqa-ha_repl.jar" />
 		<delete file="shell/init_path/commonforjdbc.jar" />
 	</target>
 

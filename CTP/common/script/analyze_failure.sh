@@ -27,7 +27,8 @@
 core_file_name=
 error_msg_keyword=
 pkg_file=
-fix_backup_dir_name="do_not_delete_core"
+login_info=""
+fix_backup_dir_name="ERROR_BACKUP"
 json_create_suffix="_CREATE.json"
 json_comment_suffix="_COMMENT.json"
 export CTP_HOME=$(cd $(dirname $(readlink -f $0))/../..; pwd)
@@ -39,16 +40,17 @@ CORE_STACK_LIMIT=30000
 function usage
 {
     cat <<CCTTPP
-Usage: sh analyze_failure.sh {-c core_file_name|-e error_msg_keywords} [-p] package-file-path-for-failures
+Usage: sh analyze_failure.sh {-c core_file_name|-e error_msg_keywords} -p package-file-path-for-failures [-l gateway_ip:port]
        Valid options :
         [-c]         : core file name
-	[-e]         : error message keywords 
+        [-e]         : error message keywords 
         [-p]	     : package file path for failures
+        [-l]         : optional. 'gateway:port' to ensure to login destination host from gateway
 CCTTPP
         exit 1
 }
 
-while getopts "c:e:p:h" opt; do
+while getopts "c:e:p:h:l:" opt; do
   	case $opt in
                 c)
                     core_file_name="$OPTARG"
@@ -58,6 +60,9 @@ while getopts "c:e:p:h" opt; do
                     ;;
                 p)
                     pkg_file="$OPTARG"
+                    ;;
+                l)
+                    login_info="$OPTARG"
                     ;;
 		\?)
 		    usage
@@ -195,6 +200,11 @@ function gen_data_template()
 	core_name="${core_file_path##*/}"
 	build_id=`cat readme.txt |grep TEST_INFO_BUILD_ID|grep -v export|awk -F '=' '{print $NF}'`
 	affect_version=`get_affect_version $build_id`
+	if [ `echo $affect_version|sed "s/\.//"` -ge 120 ]; then
+		issue_key="LETS"
+	else
+		issue_key="CBRD"
+	fi
 	echo "" > core_file.info
 	for x in `find ./ -name "core.[0-9]*"`;do
                 core_file_name_with_separator="`basename $x`:"
@@ -216,13 +226,15 @@ ISSUEDESCDATA
 
 	#generate issue field data
 	cat > issue_create.data <<ISSUEFILDDATA
+JSON_TPL_ISSUE_KEY=$issue_key
 JSON_TPL_ISSUE_SUMMARY_INFO=$summary_info
 JSON_TPL_AFFECT_VERSION=$affect_version
 JSON_TPL_CALL_STACK_INFO=json_file:issue_create_desc.out
 ISSUEFILDDATA
 
 	#generate comment data file content
-	user_info=`cat readme.txt |grep TEST_INFO_ENV|grep -v export|awk -F '=' '{print $NF}'`
+	user_info=`cat readme.txt |grep TEST_INFO_ENV|grep -v export|awk -F '=' '{print $NF}'|sed "s/'//g"`
+
 	related_case=`cat readme.txt |grep "TEST CASE:"|grep -v grep|grep -v freadme|sed 's/^.*TEST CASE://g'|tr -d '[[:space:]]'`
 	is_only_demodb=`find ./ -name "*_vinf"|grep -v "demodb_vinf"|wc -l`
 	if [ $is_only_demodb -eq 0 ];then
@@ -240,8 +252,7 @@ ISSUEFILDDATA
 user@IP: $user_info
 pwd: <please use general password>
 
-*All Info*
-${user_info%:*}:${curDir}
+*All Info*: ${curDir}
 *Core Location:* ${curDir}/${core_file_path}
 *DB-Volume Location:* ${db_volume_info}
 *Error Log Location:* ${curDir}/CUBRID/log

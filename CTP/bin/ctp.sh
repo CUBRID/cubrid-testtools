@@ -43,6 +43,8 @@ if [ ! "${CTP_DEBUG_ENABLE}" = "" -a `echo "Y,YES,TRUE,T,1" | grep -i "${CTP_DEB
 fi
 
 "$JAVA_HOME/bin/java" ${debug_opts} -cp "$JAVA_CPS" com.navercorp.cubridqa.ctp.CTP "$@" 2>&1 | tee ${file_output}
+java_exit_code=${PIPESTATUS[0]}
 cat ${file_output} | grep SCRIPTCONT > ${file_script} 
 sh ${file_script} 
 rm -rf ${file_output} ${file_script} >/dev/null 2>&1
+exit $java_exit_code
