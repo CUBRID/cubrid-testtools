@@ -895,33 +895,6 @@ public class TestUtil {
         return sb.toString();
     }
 
-    public static String getTestCatBasedOnResultDir(String resDir, Test test) {
-        if (resDir == null) {
-            return null;
-        }
-
-        String ret;
-        String resultRootDir = test.getResult_dir();
-        int resultRootDirLength = resultRootDir.length();
-
-        ret = resDir.substring(resultRootDirLength);
-
-        if (ret != null && (ret.startsWith("/") || ret.startsWith("\\"))) {
-            ret = ret.substring(1);
-        }
-
-        int pos = ret.lastIndexOf(File.separator + CASEFLAG);
-        if (pos != -1) {
-            ret = ret.substring(0, pos);
-        }
-
-        if (ret.endsWith(File.separator)) {
-            ret = ret.substring(0, ret.length() - 1);
-        }
-
-        return ret;
-    }
-
     public static String getTestCatPath(String file, Test test) {
         if (file == null) {
             return null;
