@@ -124,21 +124,22 @@ public class Summary {
                                 + "ms"
                                 + System.getProperty("line.separator"));
             }
-        } else {
-            Iterator<Summary> iter = childSummaryMap.values().iterator();
-            while (iter.hasNext()) {
-                Summary childSummary = (Summary) iter.next();
-                String resultDir = childSummary.getCatPath() + "/";
-                ret.append(
-                        resultDir
-                                + ":"
-                                + childSummary.getTotalCount()
-                                + "    "
-                                + childSummary.getSuccessCount()
-                                + "    "
-                                + childSummary.getFailCount()
-                                + System.getProperty("line.separator"));
-            }
+        }
+        // A category may own cases and also contain child categories; its totals cover both,
+        // so the child rows follow the case rows.
+        Iterator<Summary> iter = childSummaryMap.values().iterator();
+        while (iter.hasNext()) {
+            Summary childSummary = (Summary) iter.next();
+            String resultDir = childSummary.getCatPath() + "/";
+            ret.append(
+                    resultDir
+                            + ":"
+                            + childSummary.getTotalCount()
+                            + "    "
+                            + childSummary.getSuccessCount()
+                            + "    "
+                            + childSummary.getFailCount()
+                            + System.getProperty("line.separator"));
         }
         return ret.toString();
     }

@@ -34,7 +34,6 @@ import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.Vector;
 
 public class Test {
     public static final int MODE_RUN = 0;
@@ -290,8 +289,6 @@ public class Test {
 
     private String connId = "";
 
-    private List<String> dirPath = new Vector<String>();
-
     private Summary summary;
 
     private SummaryInfo summaryInfo;
@@ -348,10 +345,6 @@ public class Test {
 
     public void setNeedAnswerInSummary(boolean needAnswerInSummary) {
         this.needAnswerInSummary = needAnswerInSummary;
-    }
-
-    public List<String> getDirPath() {
-        return dirPath;
     }
 
     public int getRunMode() {
