@@ -63,11 +63,17 @@ public class SqlSummaryTest {
         }
 
         Fixture(String name, int mode, String type, String[] cases) throws Exception {
+            this(name, mode, type, "", cases);
+        }
+
+        // A production scenario root ends with "/"; rootSuffix "/" reproduces that form.
+        Fixture(String name, int mode, String type, String rootSuffix, String[] cases)
+                throws Exception {
             this.type = type;
             Path base = root.resolve(name);
             scenario = base.resolve("scenario/" + type);
             result = base.resolve("sql/result/run-id");
-            test.setScenarioRootPath(scenario.toString());
+            test.setScenarioRootPath(scenario.toString() + rootSuffix);
             test.setResult_dir(result.toString());
             test.setTestType(type);
             test.setTestTypeAlias(type);
@@ -147,6 +153,55 @@ public class SqlSummaryTest {
                     found,
                     "unique physical summary rows");
             assertHeaders();
+            assertSerializedCounts();
+        }
+
+        // Each serialized summary.info node must count exactly the cases listed in its subtree.
+        void assertSerializedCounts() throws Exception {
+            try (Stream<Path> files = Files.walk(result)) {
+                for (Path file :
+                        (Iterable<Path>)
+                                files.filter(p -> p.getFileName().toString().equals("summary.info"))
+                                        ::iterator) {
+                    Element top =
+                            DocumentBuilderFactory.newInstance()
+                                    .newDocumentBuilder()
+                                    .parse(file.toFile())
+                                    .getDocumentElement();
+                    int[] listed = assertNodeCounts(top, file);
+                    equal(
+                            childText(top, "failCount"),
+                            String.valueOf(listed[2]),
+                            "top failCount equals nokList cases " + file);
+                }
+            }
+        }
+
+        // Returns the ok, notRun and nok cases listed in the subtree of node.
+        int[] assertNodeCounts(Element node, Path file) {
+            int[] listed = {
+                countCases(node, "okList"),
+                countCases(node, "notRunList"),
+                countCases(node, "nokList")
+            };
+            for (Element child : childSummaries(node)) {
+                int[] sub = assertNodeCounts(child, file);
+                for (int i = 0; i < listed.length; i++) listed[i] += sub[i];
+            }
+            String where = childText(node, "catPath") + " in " + file;
+            equal(
+                    childText(node, "totalCount"),
+                    String.valueOf(listed[0] + listed[1] + listed[2]),
+                    "serialized totalCount " + where);
+            equal(
+                    childText(node, "successCount"),
+                    String.valueOf(listed[0]),
+                    "serialized successCount " + where);
+            equal(
+                    childText(node, "failCount"),
+                    String.valueOf(listed[2]),
+                    "serialized failCount " + where);
+            return listed;
         }
 
         // Each summary_info header must equal its case rows plus its child category rows.
@@ -264,6 +319,18 @@ public class SqlSummaryTest {
         throw new AssertionError("Missing " + name);
     }
 
+    private static int countCases(Element parent, String list) {
+        int count = 0;
+        NodeList lists = parent.getElementsByTagName(list);
+        for (int i = 0; i < lists.getLength(); i++) {
+            if (lists.item(i).getParentNode() != parent) continue;
+            NodeList children = lists.item(i).getChildNodes();
+            for (int j = 0; j < children.getLength(); j++)
+                if (children.item(j) instanceof Element) count++;
+        }
+        return count;
+    }
+
     private static List<Element> childSummaries(Element parent) {
         List<Element> result = new ArrayList<Element>();
         NodeList lists = parent.getElementsByTagName("childList");
@@ -279,26 +346,30 @@ public class SqlSummaryTest {
         return result;
     }
 
-    private static void reportingCompatibility(String type) throws Exception {
+    private static void reportingCompatibility(String type, String rootSuffix) throws Exception {
+        String label = type + (rootSuffix.isEmpty() ? "" : "-slash");
+        String category = type + (rootSuffix.isEmpty() ? "//" : "/");
         Fixture disjoint =
                 new Fixture(
-                        type + "-compat",
+                        label + "-compat",
                         Test.MODE_RESULT,
                         type,
+                        rootSuffix,
                         new String[] {"parent/cases/a.sql", "other/cases/b.sql"});
         disjoint.summarize();
-        disjoint.assertSerializedHierarchy(type + "//parent", type + "//other");
+        disjoint.assertSerializedHierarchy(category + "parent", category + "other");
         disjoint.assertRows();
         disjoint.assertJunit("parent/cases/a.sql", "other/cases/b.sql");
 
         Fixture rootOwner =
                 new Fixture(
-                        type + "-root-owner",
+                        label + "-root-owner",
                         Test.MODE_RESULT,
                         type,
+                        rootSuffix,
                         new String[] {"cases/a.sql", "parent/cases/b.sql"});
         rootOwner.summarize();
-        rootOwner.assertSerializedHierarchy(type + "//parent");
+        rootOwner.assertSerializedHierarchy(category + "parent");
         rootOwner.assertRows();
         rootOwner.assertJunit("cases/a.sql", "parent/cases/b.sql");
         equal(2, rootOwner.test.getSummary().getTotalCount(), type + " root owner total");
@@ -323,8 +394,8 @@ public class SqlSummaryTest {
                 label + " rows=" + cases.length + " total=" + f.test.getSummary().getTotalCount());
     }
 
-    private static void mixed(String label, String... cases) throws Exception {
-        Fixture f = new Fixture(label, Test.MODE_RESULT, cases);
+    private static void mixed(String label, String rootSuffix, String... cases) throws Exception {
+        Fixture f = new Fixture(label, Test.MODE_RESULT, "sql", rootSuffix, cases);
         f.verdict("parent/cases/a.sql", true, true, 7);
         f.verdict("parent/child/cases/b.sql", true, false, 11);
         f.verdict("parent/child/grand/cases/c.sql", false, false, 99);
@@ -484,13 +555,16 @@ public class SqlSummaryTest {
         System.out.println(
                 "Production classes: "
                         + TestUtil.class.getProtectionDomain().getCodeSource().getLocation());
-        reportingCompatibility("sql");
-        reportingCompatibility("medium");
+        reportingCompatibility("sql", "");
+        reportingCompatibility("medium", "");
+        reportingCompatibility("sql", "/");
+        reportingCompatibility("medium", "/");
         simple("one", "parent/child/cases/b.sql");
         simple("disjoint", "parent/cases/a.sql", "other/cases/b.sql");
         simple("nested", "parent/cases/a.sql", "parent/child/cases/b.sql");
         mixed(
                 "mixed",
+                "",
                 "parent/cases/a.sql",
                 "parent/cases/a2.sql",
                 "parent/child/cases/b.sql",
@@ -498,6 +572,23 @@ public class SqlSummaryTest {
                 "other/cases/d.sql");
         mixed(
                 "mixed-reversed",
+                "",
+                "other/cases/d.sql",
+                "parent/child/grand/cases/c.sql",
+                "parent/child/cases/b.sql",
+                "parent/cases/a2.sql",
+                "parent/cases/a.sql");
+        mixed(
+                "mixed-slash",
+                "/",
+                "parent/cases/a.sql",
+                "parent/cases/a2.sql",
+                "parent/child/cases/b.sql",
+                "parent/child/grand/cases/c.sql",
+                "other/cases/d.sql");
+        mixed(
+                "mixed-slash-reversed",
+                "/",
                 "other/cases/d.sql",
                 "parent/child/grand/cases/c.sql",
                 "parent/child/cases/b.sql",
