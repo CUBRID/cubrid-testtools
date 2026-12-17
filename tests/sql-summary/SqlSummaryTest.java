@@ -146,6 +146,42 @@ public class SqlSummaryTest {
                     multiset(new ArrayList<String>(paths.values())),
                     found,
                     "unique physical summary rows");
+            assertHeaders();
+        }
+
+        // Each summary_info header must equal its case rows plus its child category rows.
+        void assertHeaders() throws Exception {
+            try (Stream<Path> files = Files.walk(result)) {
+                for (Path file :
+                        (Iterable<Path>)
+                                files.filter(p -> p.getFileName().toString().equals("summary_info"))
+                                        ::iterator) {
+                    Map<String, String> header = new HashMap<String, String>();
+                    int[] rows = new int[3];
+                    boolean body = false;
+                    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                        int colon = line.lastIndexOf(':');
+                        if (colon == -1) continue;
+                        String key = line.substring(0, colon).trim();
+                        String[] value = line.substring(colon + 1).trim().split("\\s+");
+                        if (!body) {
+                            header.put(key, value[0]);
+                            body = key.equals("SiteRunTimes");
+                        } else if (key.endsWith("/")) {
+                            rows[0] += Integer.parseInt(value[0]);
+                            rows[1] += Integer.parseInt(value[1]);
+                            rows[2] += Integer.parseInt(value[2]);
+                        } else {
+                            rows[0]++;
+                            if (value[0].equals("ok")) rows[1]++;
+                            else if (value[0].equals("nok")) rows[2]++;
+                        }
+                    }
+                    equal(header.get("total"), String.valueOf(rows[0]), "rows total " + file);
+                    equal(header.get("success"), String.valueOf(rows[1]), "rows success " + file);
+                    equal(header.get("fail"), String.valueOf(rows[2]), "rows fail " + file);
+                }
+            }
         }
 
         void assertSerializedHierarchy(String... ownerCategories) throws Exception {
