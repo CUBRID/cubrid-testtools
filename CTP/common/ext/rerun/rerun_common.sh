@@ -35,10 +35,12 @@
 # What every runner keeps to:
 #   - install the same build the regular run_<family>.sh installs, but never call run_<family>.sh and never
 #     write conf/*_runtime.conf (the daily continue mode reuses them): rerun confs live in RERUN_WORK;
-#   - update the testcase checkout of BUILD_SCENARIO_BRANCH_GIT under a timeout with run_git_update, which takes
-#     the testcases the original run took: a develop build's are pinned to its engine commit time
-#     (BUILD_COMMIT_TIME, CUBRIDQA-1667), other builds take the branch head. A pull request rerun
-#     (MKEY_RERUN_TC_REF) then checks out the pull request's commit QAHome pinned (MKEY_RERUN_TC_SHA) instead.
+#   - update the testcase checkout of BUILD_SCENARIO_BRANCH_GIT under a timeout with run_git_update, the way the
+#     original run did: it takes the TC commits of the message's TC_PIN_* (CUBRIDQA-1740). RerunProducer
+#     puts there the ones the original run's consumer recorded in msg_sended.tc_pin (CUBRIDQA-1797); without
+#     them init.sh decides them again (a store_01 develop build's TC pin row, the branch head for others).
+#     A pull request rerun (MKEY_RERUN_TC_REF) then checks out the pull request's commit QAHome pinned
+#     (MKEY_RERUN_TC_SHA) instead.
 #     A fix rerun (MKEY_RERUN_FIX=Y) checks out MKEY_RERUN_TC_SHA (on MKEY_RERUN_TC_REF when the fix was made on a
 #     pull request) and commits the fix's files (run_rerun.sh fetched them, RERUN_FIX_FILES) over it on RERUN_FIX_BRANCH.
 #     Verify the branch before trusting the commit; run_git_update gives up after 3 failed fetches or checkouts
@@ -90,7 +92,9 @@ function rerun_init() {
     fi
     RERUN_FAMILY=$1
     RERUN_BRANCH=$BUILD_SCENARIO_BRANCH_GIT
+    # run_git_update names the local branch with "_" for "/", but a pinned checkout (prepare_tc) keeps the name
     RERUN_LOCAL_BRANCH=${RERUN_BRANCH//\//_}
+    [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && RERUN_LOCAL_BRANCH=$RERUN_BRANCH
     # A pull request rerun runs the cases from the pull request's commit QAHome pinned (its head at the request):
     # the build's testcase pin (and a failed lookup of it) does not apply, and the checkout ends on RERUN_PR_BRANCH.
     RERUN_TC_REF=$MKEY_RERUN_TC_REF
@@ -98,10 +102,10 @@ function rerun_init() {
     # A fix rerun runs the cases from QAHome's pinned commit with the fix's files committed over it.
     RERUN_FIX=$MKEY_RERUN_FIX
     if [ "$RERUN_FIX" == "Y" ]; then
-        unset BUILD_COMMIT_TIME
+        unset TC_PIN_BRANCH
         RERUN_CHECKOUT_BRANCH=$RERUN_FIX_BRANCH
     elif [ -n "$RERUN_TC_REF" ]; then
-        unset BUILD_COMMIT_TIME
+        unset TC_PIN_BRANCH
         RERUN_CHECKOUT_BRANCH=$RERUN_PR_BRANCH
     else
         RERUN_CHECKOUT_BRANCH=$RERUN_LOCAL_BRANCH
@@ -128,8 +132,10 @@ function rerun_tc_where() {
         echo "the fix's files on ${RERUN_TC_REF:-$RERUN_BRANCH} ${RERUN_TC_SHA:0:7}"
     elif [ -n "$RERUN_TC_REF" ]; then
         echo "pull request #$(echo "$RERUN_TC_REF" | cut -d/ -f3)"
-    elif [[ "$BUILD_COMMIT_TIME" =~ ^[0-9]+$ ]]; then
-        echo "${RERUN_BRANCH} as of the build"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ] || { [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" == head ]; }; then
+        echo "${RERUN_BRANCH} at the message's head"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ]; then
+        echo "${RERUN_BRANCH} at the build's TC pin"
     else
         echo "${RERUN_BRANCH} HEAD"
     fi
@@ -141,8 +147,10 @@ function rerun_tc_source() {
         echo "fix files on ${RERUN_TC_REF:-$RERUN_BRANCH} at ${RERUN_TC_SHA}"
     elif [ -n "$RERUN_TC_REF" ]; then
         echo "pull request ${RERUN_TC_REF}"
-    elif [[ "$BUILD_COMMIT_TIME" =~ ^[0-9]+$ ]]; then
-        echo "as of the build's engine commit time $(TZ=Asia/Seoul date -d @"$BUILD_COMMIT_TIME" '+%F %T %Z')"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_COMPAT_BRANCH" ] || { [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ] && [ "$TC_PIN_STATE" == head ]; }; then
+        echo "the branch head of the message's TC commits"
+    elif [ "$RERUN_BRANCH" == "$TC_PIN_BRANCH" ]; then
+        echo "the build's TC pin: engine ${TC_PIN_ENGINE} ${TC_PIN_STATE}"
     else
         echo "branch head"
     fi
@@ -455,12 +463,6 @@ function rerun_precheck_message() {
         rerun_error_all "the fix's files were not fetched from QAHome"
         return 1
     fi
-    # init.sh could not read the engine commit time on GitHub: run_git_update would refuse to update the
-    # testcases, so the original run's testcases cannot be taken now
-    if [ "$BUILD_COMMIT_TIME" == "lookup_failed" ]; then
-        rerun_error_all "could not read the engine commit time of ${BUILD_ID} on GitHub, so the testcases of the original run cannot be taken; request the rerun again later"
-        return 1
-    fi
     return 0
 }
 
@@ -536,8 +538,8 @@ function rerun_set_tc_commit() {
 }
 
 # rerun_tc_checkout_script <file>: append the shell lines that finish a testcase update in "$d" after
-# run_git_update: they check run_git_update's own report (its "ERROR:" line, and the "TC pin time:" line when
-# the build's testcases are pinned), then for a pull request rerun fetch RERUN_TC_REF from the testcase
+# run_git_update: they check run_git_update's own report (its "ERROR:" line, and the "[checkout]" line that
+# shell and isolation also take as success), then for a pull request rerun fetch RERUN_TC_REF from the testcase
 # repository (a temporary remote made the way run_git_update makes auto_update_url: the checkout's origin
 # with conf/common.conf's git_user / git_pwd; removed again, and the URL never printed) and check out
 # RERUN_TC_SHA, which must be on it: not the head, which may have moved since the request. Every failure prints
@@ -550,8 +552,8 @@ if [ \$rc -ne 0 ]; then
     e=\$(grep -m1 '^ERROR: ' "\$W/git_update.log" | cut -c8-240)
     echo "RERUN_ERROR=testcase update failed: \${e:-run_git_update exit status \$rc}"; exit 0
 fi
-if [ -n "${BUILD_COMMIT_TIME}" ] && ! grep '^TC pin time: ' "\$W/git_update.log" | grep -qv '^TC pin time: none'; then
-    echo "RERUN_ERROR=run_git_update did not pin the testcases to the build's engine commit time: the CTP there predates CUBRIDQA-1667"; exit 0
+if ! grep -q '^\[checkout\] ' "\$W/git_update.log"; then
+    echo "RERUN_ERROR=run_git_update printed no [checkout] line: the CTP there predates CUBRIDQA-1740"; exit 0
 fi
 RERUN_EOF
     if [ -n "$RERUN_TC_REF" ]; then
@@ -1257,8 +1259,8 @@ function rerun_env_push_file() {
     return 0
 }
 
-# rerun_env_git_update <conf> <envId> <scenario dir, raw> <pin commit or "">: run_git_update on the node
-# (timeout on both sides) with the build's BUILD_COMMIT_TIME as in the original run, then the pull request's
+# rerun_env_git_update <conf> <envId> <scenario dir, raw> <pin commit or "">: upgrade the node's CTP, then
+# run_git_update on the node (timeout on both sides) with the build's TC_PIN_* as in the original run, then the pull request's
 # head for a pull request rerun, optionally pin the checkout to the commit another env got, verify the branch
 # and set RERUN_GIT_COMMIT. Status 1 and RERUN_LAST_ERROR on failure (call it directly, not in $(...)).
 # The node records the update's process group in $W/git.pgid, so the env cleanup can stop a running update.
@@ -1275,7 +1277,18 @@ function rerun_env_git_update() {
 mkdir -p "\$W"
 d=$dir
 if [ ! -d "\$d" ]; then echo "RERUN_ERROR=testcase checkout \$d does not exist"; exit 0; fi
-$( [[ "$BUILD_COMMIT_TIME" =~ ^[0-9]+$ ]] && echo "export BUILD_COMMIT_TIME=$BUILD_COMMIT_TIME" || echo "unset BUILD_COMMIT_TIME" )
+EOF
+    # the [checkout] line check needs the CTP there to be as new as this one: upgrade it first, as shell
+    # (DeployOneNode.addUpgradeCtpCommands) and isolation do before their test case update. Not this consumer's own.
+    [ "$id" != "local" ] && cat >> "$f" <<EOF
+if [ -n "\$CTP_HOME" ]; then
+    export CTP_BRANCH_NAME=$(printf %q "${CTP_BRANCH_NAME:-master}") CTP_SKIP_UPDATE=$(printf %q "${CTP_SKIP_UPDATE:-1}")
+    (cd "\$CTP_HOME" && chmod u+x ./common/script/upgrade.sh ./bin/ini.sh && timeout -k 30 600 ./common/script/upgrade.sh) > "\$W/ctp_upgrade.log" 2>&1 < /dev/null
+    tail -n 5 "\$W/ctp_upgrade.log"
+fi
+EOF
+    cat >> "$f" <<EOF
+$(env | grep '^TC_PIN_' | sed 's/^/export /')
 timeout -k 60 $RERUN_GIT_TIMEOUT run_git_update -f "\$d" -b "$RERUN_BRANCH" > "\$W/git_update.log" 2>&1 < /dev/null &
 echo \$! > "\$W/git.pgid"
 wait \$!
@@ -1289,7 +1302,7 @@ pin="$pin"
 if [ -n "\$pin" ]; then (cd "\$d" && git cat-file -e "\$pin^{commit}" 2>/dev/null && git reset -q --hard "\$pin"); fi
 cd "\$d" && echo "RERUN_BRANCH=\$(git rev-parse --abbrev-ref HEAD)" && echo "RERUN_HEAD=\$(git rev-parse HEAD)"
 EOF
-    out=$(rerun_env_exec "$conf" "$id" "" $((RERUN_GIT_TIMEOUT + 300)) "$f")
+    out=$(rerun_env_exec "$conf" "$id" "" $((RERUN_GIT_TIMEOUT + 900)) "$f")
     echo "$out" > "$RERUN_FAM_WORK/git_update_env_$id.log"
     rerun_save_log "$RERUN_FAM_WORK/git_update_env_$id.log" "setup/git_update_env_$id.log"
     branch=$(echo "$out" | sed -n 's/^RERUN_BRANCH=//p' | tail -1)

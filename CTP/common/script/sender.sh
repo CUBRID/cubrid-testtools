@@ -36,6 +36,9 @@ then
 	echo "      (3) i18n        : i18n extended test"
 	echo "      (4) compat_dbimg: db image compatibility test"
 	echo ""
+	echo "testcases: the head of the testcase branch when the consumer starts the message;"
+	echo "      PROPS:TC_SOURCE=pin makes a store_01 develop build take its row of the TC pin table"
+	echo ""
 	exit
 fi
 

@@ -91,6 +91,12 @@ function run_ha_repl()
    fi 
    ini.sh -u "cubrid_download_url=$url" $ha_repl_fm_test_conf
    ini.sh -u "test_continue_yn=false" $ha_repl_fm_test_conf
+   # The dumps of the passed cases of a full run take most of the controller's disk (about 190G on 11.5),
+   # so a scheduled run does not keep them. A value set in the template conf is kept: write
+   # testcase_remove_passed_dump_yn=no there to keep the dumps of every case.
+   if ! grep -qE '^[[:space:]]*testcase_remove_passed_dump_yn[[:space:]]*=' $ha_repl_fm_test_conf; then
+       ini.sh -u "testcase_remove_passed_dump_yn=yes" $ha_repl_fm_test_conf
+   fi
    
    #Get branch of case
    testcase_path=""
@@ -107,7 +113,8 @@ function run_ha_repl()
    fi
 
    #execute testing
-   ctp.sh ha_repl -c $ha_repl_fm_test_conf 2>&1 | tee $tmplog
+   #CTP_KEEP_RUNTIME_LOG: CTP cleans current_runtime_logs when a new test starts; tell it to keep runtime.log, which tee writes
+   CTP_KEEP_RUNTIME_LOG=true ctp.sh ha_repl -c $ha_repl_fm_test_conf 2>&1 | tee $tmplog
    cd -
 }
 

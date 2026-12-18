@@ -211,12 +211,12 @@ public class StringUtil {
         return ret.toString();
     }
 
-   /**
-    * Show only the join graph. 
-    *
-    * @param queryPlan
-    * @return
-    */
+    /**
+     * Show only the join graph.
+     *
+     * @param queryPlan
+     * @return
+     */
     public static String replaceJoingraph(String queryPlan) {
         if (queryPlan == null) {
             return null;
@@ -247,9 +247,9 @@ public class StringUtil {
                     flag = "queryplan";
                     message = reader.readLine();
                     continue;
-                }       
-    
-                // make chageable values hidden. 
+                }
+
+                // make chageable values hidden.
                 if ("join".equals(flag)) {
                     message = message.replaceAll("sel [0-9]+\\.[0-9]+", "sel ?");
                     ret.append(message + separator);
@@ -309,7 +309,7 @@ public class StringUtil {
                     message = reader.readLine();
                     continue;
                 }
-                
+
                 // Handle query plan section
                 if (message.startsWith("Query plan:")) {
                     flag = "plan";
