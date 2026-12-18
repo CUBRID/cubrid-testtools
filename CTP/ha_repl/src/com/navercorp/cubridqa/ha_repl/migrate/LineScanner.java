@@ -41,6 +41,7 @@ class LineScanner {
         plcsqlNestLevel = 0;
         plcsqlLocalBlockState = LocalBlockState.NORMAL;
         plcsqlRoutineParamParenBalance = 0;
+        plcsqlIsPackage = false;
     }
 
     boolean isStatementEnd() {
@@ -304,6 +305,7 @@ class LineScanner {
                         plcsqlBeginEndBalance = 0;
                         plcsqlNestLevel = 0;
                         plcsqlLocalBlockState = LocalBlockState.NORMAL;
+                        plcsqlIsPackage = true;
                         return d;
                     } else {
                         // keep the substate Substate.EXPECTING_IS_OR_AS_OF_PACKAGE
@@ -320,6 +322,7 @@ class LineScanner {
                         plcsqlBeginEndBalance = 0;
                         plcsqlNestLevel = 0;
                         plcsqlLocalBlockState = LocalBlockState.NORMAL;
+                        plcsqlIsPackage = false;
                         continue substate_transition; // repeat a substate transition without
                         // increasing i
                     }
@@ -336,6 +339,7 @@ class LineScanner {
                         plcsqlBeginEndBalance = 0;
                         plcsqlNestLevel = 0;
                         plcsqlLocalBlockState = LocalBlockState.NORMAL;
+                        plcsqlIsPackage = false;
                         return d;
                     } else {
                         // syntax error
@@ -403,37 +407,49 @@ class LineScanner {
                     break;
 
                 case SEEN_END:
-                    plcsqlBeginEndBalance--;
-                    if (plcsqlBeginEndBalance < 0) {
-                        // package spec/body create statements can have the last 'end' without
-                        // matching 'begin'
-                        plcsqlBeginEndBalance = 0;
-                    }
-                    if (plcsqlBeginEndBalance == 0) {
-                        plcsqlNestLevel--;
-                        if (plcsqlNestLevel < 0) {
-                            // the last END closing PL/CSQL text was found
+                    {
+                        // END IF, END CASE and END LOOP cannot end PL/CSQL text: they leave the nest
+                        // level
+                        boolean isEndOfIfCaseLoop =
+                                (d = matchWordCI(line, "if", i)) >= 0
+                                        || (d = matchWordCI(line, "case", i)) >= 0
+                                        || (d = matchWordCI(line, "loop", i)) >= 0;
+
+                        substate = Substate.PLCSQL_TEXT;
+
+                        plcsqlBeginEndBalance--;
+                        if (plcsqlBeginEndBalance < 0 && !plcsqlIsPackage) {
+                            // an END without matching BEGIN, IF, LOOP or CASE in a routine: the
+                            // parser reports it at this END and reads no further, so the PL/CSQL
+                            // text ends here
                             substate = Substate.INITIAL;
+                        } else {
+                            if (plcsqlBeginEndBalance < 0) {
+                                // package spec/body create statements can have the last 'end'
+                                // without matching 'begin'
+                                plcsqlBeginEndBalance = 0;
+                            }
+                            if (plcsqlBeginEndBalance == 0 && !isEndOfIfCaseLoop) {
+                                plcsqlNestLevel--;
+                                if (plcsqlNestLevel < 0) {
+                                    // the last END closing PL/CSQL text was found
+                                    substate = Substate.INITIAL;
+                                }
+                            }
+                        }
+
+                        if (substate == Substate.INITIAL) {
                             plcsqlBeginEndBalance = 0;
                             plcsqlNestLevel = 0;
-                            continue substate_transition; // repeat a substate transition without
-                            // increasing i
+                        }
+
+                        if (isEndOfIfCaseLoop) {
+                            return d;
                         }
                     }
 
-                    substate = Substate.PLCSQL_TEXT;
-
-                    // match if/case/loop if exists, but just advance p and ignore them
-                    if ((d = matchWordCI(line, "if", i)) >= 0
-                            || (d = matchWordCI(line, "case", i)) >= 0
-                            || (d = matchWordCI(line, "loop", i)) >= 0) {
-                        return d;
-                    } else {
-                        continue substate_transition; // repeat a substate transition without
-                        // increasing i
-                    }
-
-                    // break; unreachable
+                    continue substate_transition; // repeat a substate transition without
+                    // increasing i
 
                 default:
                     assert (false);
@@ -482,6 +498,7 @@ class LineScanner {
     private int plcsqlNestLevel;
     private LocalBlockState plcsqlLocalBlockState;
     private int plcsqlRoutineParamParenBalance;
+    private boolean plcsqlIsPackage; // whether the PL/CSQL text is of a package spec/body
 
     private boolean isBlankLetter(final char c) {
         switch (c) {
