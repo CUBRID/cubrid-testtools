@@ -26,6 +26,10 @@ DEFAULT_TIMEOUT_SEC=1200
 PULL_TIMEOUT_SEC=900     # docker pull of the base image
 DETECT_TIMEOUT_SEC=120   # family detection container (reads /etc/os-release)
 BUILD_TIMEOUT_SEC=1800   # docker build
+# Package download in URL mode (per attempt; curl --retry 2 retries a timed-out attempt).
+# A transfer slower than 1 KB/s for DOWNLOAD_STALL_SEC is treated as stalled and stopped.
+DOWNLOAD_TIMEOUT_SEC=1800
+DOWNLOAD_STALL_SEC=60
 # Host-wide lock file to prevent concurrent runs (can be changed with an environment variable: for tests)
 LOCK_FILE=${INSTALL_TEST_LOCK_FILE:-/tmp/cubrid-install-test.lock}
 IMAGE_REPO=cubrid-install-test
@@ -40,8 +44,9 @@ export DOCKER_BUILDKIT=0
 # Dedicated network for test containers. Not attached to host or the default bridge (docker0), kept apart from other containers.
 # If missing, the runner creates it (and removes it at the end only if this run created it); if present, it is reused after checking the subnet.
 TEST_NETWORK=install_test
-TEST_SUBNET=172.200.255.0/24
-TEST_GATEWAY=172.200.255.1
+# Must be a private range (RFC 1918: 172.16.0.0/12 etc.) so it never shadows a real public address.
+TEST_SUBNET=172.30.255.0/24
+TEST_GATEWAY=172.30.255.1
 NETWORK_LABEL=cubrid-install-test.network
 VERSION_RE='[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]+'
 
@@ -781,7 +786,8 @@ download_pkg() {   # download_pkg <url> <dest>
         say "  크기가 달라 다시 받음: $(basename "$dest") (로컬 $local_size, 원격 $remote)"
     fi
     say "  다운로드: $(mask_url "$url")"
-    if curl -fL --retry 2 --connect-timeout 30 -sS -o "$dest.part" "$url"; then
+    if curl -fL --retry 2 --connect-timeout 30 --max-time "$DOWNLOAD_TIMEOUT_SEC" \
+            --speed-limit 1024 --speed-time "$DOWNLOAD_STALL_SEC" -sS -o "$dest.part" "$url"; then
         mv -f "$dest.part" "$dest"
     else
         rm -f "$dest.part"

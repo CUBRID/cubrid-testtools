@@ -76,8 +76,9 @@ docker exec -it <남긴 컨테이너 이름> bash
 
 ## 진행 순서
 
-1. **네트워크 준비**: 전용 docker 네트워크 `install_test`(172.200.255.0/24)를 준비한다("네트워크" 참고).
+1. **네트워크 준비**: 전용 docker 네트워크 `install_test`(172.30.255.0/24)를 준비한다("네트워크" 참고).
 2. **패키지 준비**: URL이면 이번에 실행할 조합에 필요한 패키지만 `test_build/` 로 받는다(같은 크기의 파일이 있으면 건너뜀). 디렉터리면 그대로 쓴다.
+   - 다운로드는 시도당 1800초가 상한이고, 60초 동안 1 KB/s보다 느리면 멈춘 것으로 보고 끊는다(curl `--retry 2`). 끝내 받지 못한 패키지의 조합은 `다운로드 실패` 로 fail이다.
    - 패키지 파일명은 `CUBRID-<빌드 버전><접미사>` 다. 빌드 버전은 파일명이나 URL 경로에서 정하고, 디렉터리에 한 종류의 버전이 여러 개면 `--version` 으로 고른다.
    - 종류마다 버전이 달라도 된다(예: 11.5 .sh + 11.4.7 .rpm). 행마다 Test build 열에 그 버전을 적고 결과 디렉터리 이름은 `<버전1>+<버전2>` 다.
    - 받은 패키지는 지우지 않는다. 쌓이면 디렉터리 실행 때 "여러 버전" 오류가 나므로 `--version` 을 주거나 직접 지운다.
@@ -180,6 +181,8 @@ CMD ["sleep", "infinity"]
 - 3번: `.sh` 와 `setup.sh` 는 설치 중 demodb를 만든다. 있으면 그대로 쓰고 없을 때만 만든다. 어느 쪽인지 Note에 남는다.
 - 4번 실패 사유에는 `cubrid service start` 출력의 `++ ...: fail` 구성 요소와 첫 오류 줄을 넣는다.
 - 6·7번: CMS 로그인을 최대 20회(3초 간격) 재시도한다. curl은 `--tlsv1.2 -k`, debian/ubuntu는 `--tls-max 1.2` 추가.
+  - CMS 접속은 수동 install test(CUBRIDQA-1258)와 같은 설정으로 시험한다: OpenSSL `SECLEVEL=1`(`add_openssl.sh`), TLS 1.2(debian/ubuntu는 1.2로 고정), 인증서 검증 안 함(`-k`).
+    그래서 OS 기본 보안 수준(`SECLEVEL=2` 이상)이나 TLS 1.3에서만 생기는 CMS TLS 문제는 이 테스트로 찾지 못한다.
 - 8번: 원본 `test.log` 는 두고 사본(`test.log.cmp`)에서 `sed 's/([0-9][0-9]*\.[0-9]* sec)/( sec)/g'` 로 수행 시간 `(<초> sec)` 을 지운 뒤 비교한다. 수동 테스트에서 쓰던 `s/[0-9]\.[0-9]*[0-9]//g` 는 10초 이상인 시간의 앞자리를 남겨(`(14.137985 sec)` → `(1 sec)`) fail이 나므로 바꿨다.
 - 9번: 남은 `cub_` 프로세스는 fail로 기록하고 강제 종료한다.
 - 11번: 제거 출력에 오류성 줄이 있으면 판정은 그대로 두고 Note에 `제거 스크립트 출력에 오류: <첫 줄>` 을 남긴다.
@@ -193,6 +196,7 @@ CMD ["sleep", "infinity"]
 | `.rpm` (rpm 계열) | `rpm -ivh --nodeps`. 실패하면 `yum install -y`(없으면 dnf, 상한 300초) | cubrid | `/opt/cubrid` | `rpm -ev <패키지>` |
 | `.rpm` (debian, ubuntu) | `rpm -ivh --nodeps --force-debian`. 대체 경로 없음, 실패하면 Install fail | cubrid | `/opt/cubrid` | `rpm -ev [--force-debian] <패키지>` |
 
+- `.sh`, `.tar.gz`(debug 포함)를 root로 설치하고 검사하는 것은 수동 install test(CUBRIDQA-1258)와 같은 방식이다. rpm은 패키지가 만드는 cubrid 계정으로 검사한다.
 - 조합마다 새 컨테이너에서 설치하고 끝나면 컨테이너를 지우므로, 이전 조합의 설치 파일이나 환경변수가 다음 조합에 영향을 주지 않는다.
 - 제거(UnInstall)는 제품에 제거 기능이 있는 rpm만 수행하고 판정한다. `.sh`, `.tar.gz`(debug 포함)는 제거 기능이 없어(디렉터리와 환경 설정을 직접 지우는 것뿐) NA이고, 서비스 종료까지만 한다.
 - rpm 제거 판정: 종료 코드 0, `rpm -qa` 에 cubrid 없음, `$CUBRID/bin/cubrid` 와 `/etc/profile.d/cubrid.sh` 없음.
@@ -274,7 +278,7 @@ report.md의 Note와 "실패 조합 상세"에서 사유를 보고, `<OS 키>__<
 | 메시지 | 뜻 | 조치 |
 |---|---|---|
 | `다른 install test가 실행 중입니다` (2) | 다른 러너, 또는 강제 종료된 러너의 남은 작업이 잠금을 잡고 있음 | `fuser -v /tmp/cubrid-install-test.lock` 으로 확인하고 끝난 뒤 실행 |
-| `172.200.255.0/24 이 ... 겹쳐` / `기존 install_test 네트워크의 서브넷 ...` (2) | 서브넷이 다른 네트워크/라우트와 겹치거나 같은 이름의 다른 네트워크가 있음 | 대상 확인. 바꿔야 하면 러너 맨 위 `TEST_SUBNET`, `TEST_GATEWAY` |
+| `172.30.255.0/24 이 ... 겹쳐` / `기존 install_test 네트워크의 서브넷 ...` (2) | 서브넷이 다른 네트워크/라우트와 겹치거나 같은 이름의 다른 네트워크가 있음 | 대상 확인. 바꿔야 하면 러너 맨 위 `TEST_SUBNET`, `TEST_GATEWAY` |
 | `패키지 파일 없음` / `다운로드 실패` | 그 패키지의 조합은 실행 안 함 | 파일명/URL 확인. 없는 패키지는 `--pkg` 로 뺀다 |
 | `베이스 이미지를 받지 못함(...)` | 태그 오타, Docker Hub 익명 한도, 외부 접속 불가 | `image_build/<OS 키>.detect.log`. 재실행이 잦으면 `--keep-images` |
 | `OS 계열 판별 불가` / `OS 계열 판별 컨테이너 실행 실패` | rpm/deb가 아닌 OS, 또는 이미지에 `sh` 없음 등 | `images/<OS 키>/Dockerfile` 작성, detect.log |
@@ -323,7 +327,7 @@ rm -rf /tmp/cubrid-install-test.XXXXXX                            # 강제 종�
 
 ## 네트워크
 
-- 테스트 컨테이너는 전용 bridge 네트워크 `install_test`(172.200.255.0/24, 게이트웨이 .1, label `cubrid-install-test.network=1`)에만 붙는다.
+- 테스트 컨테이너는 전용 bridge 네트워크 `install_test`(172.30.255.0/24, 게이트웨이 .1, label `cubrid-install-test.network=1`)에만 붙는다.
   host 네트워크는 CUBRID 포트가 호스트·병렬 컨테이너와 겹치고, 기본 bridge는 다른 용도의 컨테이너와 섞이므로 쓰지 않는다.
 - 없으면 만든다. 서브넷이 기존 docker 네트워크, 호스트 라우트/주소와 겹치면 멈춘다. 있으면 bridge이고 서브넷이 같을 때만 쓴다(기존 네트워크는 바꾸지 않음).
 - 이미지 빌드는 `--network host` 로 한다(`ip_forward=0` 호스트에서 yum/apt가 저장소에 접속하기 위해).
@@ -351,7 +355,8 @@ rm -rf /tmp/cubrid-install-test.XXXXXX                            # 강제 종�
 | `run_install_test.sh` 맨 위 | `DEFAULT_JOBS`, `MAX_JOBS` | 4, 4 |
 | 〃 | `DEFAULT_TIMEOUT_SEC` | 1200 |
 | 〃 | `PULL_TIMEOUT_SEC`, `DETECT_TIMEOUT_SEC`, `BUILD_TIMEOUT_SEC` | 900, 120, 1800 |
-| 〃 | `TEST_NETWORK`, `TEST_SUBNET`, `TEST_GATEWAY` | `install_test`, 172.200.255.0/24, 172.200.255.1 |
+| 〃 | `TEST_NETWORK`, `TEST_SUBNET`, `TEST_GATEWAY` | `install_test`, 172.30.255.0/24, 172.30.255.1 |
+| 〃 | `DOWNLOAD_TIMEOUT_SEC`, `DOWNLOAD_STALL_SEC` | 1800, 60 |
 | 〃 | `LOCK_FILE` (환경변수 `INSTALL_TEST_LOCK_FILE`) | `/tmp/cubrid-install-test.lock` |
 | `test_script/lib/check.sh` 맨 위 | `CMS_WAIT_TRIES`(3초 간격), `STOP_WAIT_SEC` | 20, 30 |
 | `test_script/lib/install.sh` 맨 위 | `YUM_TIMEOUT_SEC` | 300 |
