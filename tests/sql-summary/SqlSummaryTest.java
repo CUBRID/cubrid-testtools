@@ -30,6 +30,7 @@ import com.navercorp.cubridqa.cqt.console.bean.Test;
 import com.navercorp.cubridqa.cqt.console.bo.ConsoleBO;
 import com.navercorp.cubridqa.cqt.console.util.JunitXmlWriter;
 import com.navercorp.cubridqa.cqt.console.util.TestUtil;
+import com.navercorp.cubridqa.cqt.webconsole.WebModel;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -77,7 +78,7 @@ public class SqlSummaryTest {
     }
 
     private static final class Fixture {
-        final Test test = new Test("run-id");
+        final Test test;
         final Path scenario;
         final Path result;
         final String type;
@@ -91,13 +92,25 @@ public class SqlSummaryTest {
             this(name, mode, type, "", cases);
         }
 
-        // A production scenario root ends with "/"; rootSuffix "/" reproduces that form.
         Fixture(String name, int mode, String type, String rootSuffix, String[] cases)
                 throws Exception {
+            this("run-id", name, mode, type, rootSuffix, cases);
+        }
+
+        // A production scenario root ends with "/"; rootSuffix "/" reproduces that form.
+        Fixture(
+                String testId,
+                String name,
+                int mode,
+                String type,
+                String rootSuffix,
+                String[] cases)
+                throws Exception {
+            this.test = new Test(testId);
             this.type = type;
             Path base = root.resolve(name);
             scenario = base.resolve("scenario/" + type);
-            result = base.resolve("sql/result/run-id");
+            result = base.resolve("sql/result/" + testId);
             test.setScenarioRootPath(scenario.toString() + rootSuffix);
             test.setResult_dir(result.toString());
             test.setTestType(type);
@@ -559,17 +572,110 @@ public class SqlSummaryTest {
         f.assertJunit("region/SITE/branch/cases/x.sql");
     }
 
+    private static void webConsoleMixed(String label, String rootSuffix) throws Exception {
+        Fixture f =
+                new Fixture(
+                        "schedule_linux_sql_64bit_11_4",
+                        label,
+                        Test.MODE_RESULT,
+                        "sql",
+                        rootSuffix,
+                        new String[] {
+                            "parent/cases/a.sql",
+                            "parent/cases/fail_a.sql",
+                            "parent/child_fail/cases/b.sql",
+                            "parent/child_ok/cases/c.sql",
+                            "other/cases/d.sql"
+                        });
+        f.verdict("parent/cases/a.sql", true, true, 10);
+        f.verdict("parent/cases/fail_a.sql", true, false, 12);
+        f.verdict("parent/child_fail/cases/b.sql", true, false, 11);
+        f.verdict("parent/child_ok/cases/c.sql", true, true, 5);
+        f.verdict("other/cases/d.sql", true, true, 3);
+        f.summarize();
+
+        WebModel.SCENARIO_ROOT = f.scenario.toString();
+        WebModel web = new WebModel(f.result.getParent().toString());
+        Path mixedDir = f.result.resolve("sql/parent");
+        String mixedHtml = web.showTestCase(mixedDir.toString() + "/");
+        check(mixedHtml.contains("<td>Directory</td>"), label + " renders directory header");
+        check(mixedHtml.contains("<td>Case</td>"), label + " renders case header");
+        String childPrefix = "sql/" + (rootSuffix.isEmpty() ? "/" : "") + "parent/";
+        check(
+                mixedHtml.contains(
+                        "show.jsp?p="
+                                + f.result.resolve("sql/parent/child_fail").toString()
+                                + "/'>"
+                                + childPrefix
+                                + "child_fail/</a>"),
+                label + " child_fail show link");
+        check(
+                mixedHtml.contains(
+                        "failure.jsp?p="
+                                + f.result.resolve("sql/parent/child_fail").toString()
+                                + "/'>1</a>"),
+                label + " child_fail failure link");
+        check(
+                mixedHtml.contains(
+                        "show.jsp?p="
+                                + f.result.resolve("sql/parent/child_ok").toString()
+                                + "/'>"
+                                + childPrefix
+                                + "child_ok/</a></td><td>1</td><td>1</td><td>0</td>"),
+                label + " child_ok row");
+        check(
+                mixedHtml.contains(
+                        "source.jsp?p="
+                                + f.paths.get("parent/cases/a.sql")
+                                + "'>"
+                                + f.paths.get("parent/cases/a.sql")
+                                + "</a></td><td>ok</td><td>10ms</td>"),
+                label + " passing direct case row");
+        check(
+                mixedHtml.contains(
+                        "compare.jsp?p="
+                                + mixedDir.toString()
+                                + "/fail_a.sql'>"
+                                + f.paths.get("parent/cases/fail_a.sql")
+                                + "</a></td><td>nok</td><td>12ms</td>"),
+                label + " failing direct case row");
+
+        String dirOnlyHtml = web.showTestCase(f.result.resolve("sql").toString());
+        check(dirOnlyHtml.contains("<td>Directory</td>"), label + " dir-only header");
+        check(!dirOnlyHtml.contains("<td>Case</td>"), label + " dir-only omits case header");
+
+        Path otherDir = f.result.resolve("sql/other");
+        String caseOnlyHtml = web.showTestCase(otherDir.toString() + "/");
+        check(caseOnlyHtml.contains("<td>Case</td>"), label + " case-only header");
+        check(!caseOnlyHtml.contains("<td>Directory</td>"), label + " case-only omits dir header");
+        check(
+                caseOnlyHtml.contains(
+                        "source.jsp?p="
+                                + f.paths.get("other/cases/d.sql")
+                                + "'>"
+                                + f.paths.get("other/cases/d.sql")
+                                + "</a>"),
+                label + " case-only row link");
+
+        Path emptyDir = f.result.resolve("sql/empty");
+        Files.createDirectories(emptyDir);
+        String emptyHtml = web.showTestCase(emptyDir.toString());
+        check(emptyHtml.contains("<td>Directory</td>"), label + " empty dir header");
+        check(!emptyHtml.contains("<td>Case</td>"), label + " empty dir omits case header");
+    }
+
     public static void main(String[] args) throws Exception {
         root = Paths.get(args[0]);
         for (Class<?> type :
                 new Class<?>[] {
                     ConsoleBO.class,
                     TestUtil.class,
+                    JunitXmlWriter.class,
                     Summary.class,
                     SummaryInfo.class,
                     CaseResult.class,
                     Test.class,
-                    JunitXmlWriter.class
+                    WebModel.class
                 }) {
             String location = type.getProtectionDomain().getCodeSource().getLocation().toString();
             check(
@@ -621,6 +727,8 @@ public class SqlSummaryTest {
                 "parent/cases/a.sql");
         noResult();
         siteGroup();
+        webConsoleMixed("webconsole-mixed", "/");
+        webConsoleMixed("webconsole-mixed-noslash", "");
         if (failures != 0) throw new AssertionError(failures + " checks failed");
         System.out.println("All SQL summary checks passed");
     }

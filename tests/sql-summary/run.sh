@@ -20,7 +20,8 @@ else
     javac -source 1.8 -target 1.8 -cp "$classpath" -sourcepath "$repo/CTP/sql/src" -d "$tmp/classes" \
         "$src/bo/ConsoleBO.java" "$src/util/TestUtil.java" "$src/util/JunitXmlWriter.java" \
         "$src/bean/Summary.java" "$src/bean/SummaryInfo.java" "$src/bean/CaseResult.java" \
-        "$src/bean/Test.java" "$repo/tests/sql-summary/SqlSummaryTest.java"
+        "$src/bean/Test.java" "$repo/CTP/sql/src/com/navercorp/cubridqa/cqt/webconsole/WebModel.java" \
+        "$repo/tests/sql-summary/SqlSummaryTest.java"
 fi
 cd "$tmp"
 java -cp "$tmp/classes:$classpath" SqlSummaryTest "$tmp" "$runtime"
