@@ -1265,7 +1265,7 @@ function rerun_env_push_file() {
 # and set RERUN_GIT_COMMIT. Status 1 and RERUN_LAST_ERROR on failure (call it directly, not in $(...)).
 # The node records the update's process group in $W/git.pgid, so the env cleanup can stop a running update.
 function rerun_env_git_update() {
-    local conf=$1 id=$2 dir=$3 pin=$4 f out branch head
+    local conf=$1 id=$2 dir=$3 pin=$4 f out branch head self
     RERUN_LAST_ERROR=""
     RERUN_GIT_COMMIT=""
     if [ "$RERUN_FIX" == "Y" ] && ! rerun_env_push_file "$conf" "$id" "$RERUN_FIX_FILES" fix_files.tsv bytes; then
@@ -1279,14 +1279,51 @@ d=$dir
 if [ ! -d "\$d" ]; then echo "RERUN_ERROR=testcase checkout \$d does not exist"; exit 0; fi
 EOF
     # the [checkout] line check needs the CTP there to be as new as this one: upgrade it first, as shell
-    # (DeployOneNode.addUpgradeCtpCommands) and isolation do before their test case update. Not this consumer's own.
-    [ "$id" != "local" ] && cat >> "$f" <<EOF
-if [ -n "\$CTP_HOME" ]; then
-    export CTP_BRANCH_NAME=$(printf %q "${CTP_BRANCH_NAME:-master}") CTP_SKIP_UPDATE=$(printf %q "${CTP_SKIP_UPDATE:-1}")
-    (cd "\$CTP_HOME" && chmod u+x ./common/script/upgrade.sh ./bin/ini.sh && timeout -k 30 600 ./common/script/upgrade.sh) > "\$W/ctp_upgrade.log" 2>&1 < /dev/null
-    tail -n 5 "\$W/ctp_upgrade.log"
+    # (DeployOneNode.addUpgradeCtpCommands) does before its test case update, with this consumer's CTP_BRANCH_NAME
+    # and CTP_SKIP_UPDATE (else 1). Not without CTP_BRANCH_NAME (upgrade.sh would take master, a 2021 CTP), and not
+    # a CTP that is this consumer's own (same host and directory: the rerun runs from it).
+    # upgrade.sh always exits 0, so its outcome is read from what it printed. UpgradeMain rewrites the files in
+    # place from "begin to expand files" on, and upgrade.sh then sets their modes before its last "DONE": a node
+    # stopped in between, or one where a file could not be saved, may have a half-written CTP and is dropped.
+    # Stopped or failed before that, its CTP is as it was and the rerun goes on with it. Its process group is in
+    # $W/git.pgid meanwhile (exec: timeout leads its own group), so a cancel stops it (status 143).
+    if [ "$id" != "local" ] && [ -z "$CTP_BRANCH_NAME" ]; then
+        echo 'echo "CTP upgrade: skipped (the consumer has no CTP_BRANCH_NAME)"' >> "$f"
+    elif [ "$id" != "local" ]; then
+        self=$(stat -L -c %d:%i "$CTP_HOME" 2>/dev/null) && self=$(printf %q "$(hostname)|$self") || self=none
+        cat >> "$f" <<EOF
+l="\$W/ctp_upgrade.log"
+if [ -z "\$CTP_HOME" ]; then
+    echo "CTP upgrade: skipped (no CTP_HOME on the node)"
+elif [ "\$(hostname)|\$(stat -L -c %d:%i "\$CTP_HOME" 2>/dev/null)" == $self ]; then
+    echo "CTP upgrade: skipped (the node's CTP is this consumer's own)"
+else
+    export CTP_BRANCH_NAME=$(printf %q "$CTP_BRANCH_NAME") CTP_SKIP_UPDATE=$(printf %q "${CTP_SKIP_UPDATE:-1}")
+    (cd "\$CTP_HOME" && chmod u+x ./common/script/upgrade.sh ./bin/ini.sh && exec timeout -k 30 600 ./common/script/upgrade.sh) > "\$l" 2>&1 < /dev/null &
+    echo \$! > "\$W/git.pgid"
+    wait \$!
+    urc=\$?
+    rm -f "\$W/git.pgid"
+    grep -E '^\[ERROR\]|Exception' "\$l" | head -n 10
+    tail -n 5 "\$l"
+    if [ \$urc -eq 143 ]; then
+        echo "RERUN_ERROR=CTP upgrade on the node was stopped by a cancel"
+        exit 0
+    elif grep -q "can't save file" "\$l" || { grep -q 'begin to expand files' "\$l" && ! { grep -q '^\[INFO\] expand done' "\$l" && grep -qx DONE "\$l"; }; }; then
+        echo "RERUN_ERROR=CTP upgrade on the node stopped while writing files (status \$urc): its CTP may be half-written"
+        exit 0
+    elif [ \$urc -ge 124 ]; then
+        echo "CTP upgrade: stopped before it wrote any file (status \$urc, limit 600s), going on with the node's CTP"
+    elif grep -q 'SKIP TO UPDATE' "\$l"; then
+        echo "CTP upgrade: skipped by upgrade.sh (CTP_SKIP_UPDATE=\$CTP_SKIP_UPDATE)"
+    elif [ \$urc -eq 0 ] && grep -q '^\[INFO\] DONE' "\$l" && ! grep -qE '^\[ERROR\]|Exception' "\$l"; then
+        echo "CTP upgrade: done (CTP_BRANCH_NAME=\$CTP_BRANCH_NAME)"
+    else
+        echo "CTP upgrade: not finished cleanly (exit status \$urc), going on with the node's CTP"
+    fi
 fi
 EOF
+    fi
     cat >> "$f" <<EOF
 $(env | grep '^TC_PIN_' | sed 's/^/export /')
 timeout -k 60 $RERUN_GIT_TIMEOUT run_git_update -f "\$d" -b "$RERUN_BRANCH" > "\$W/git_update.log" 2>&1 < /dev/null &
