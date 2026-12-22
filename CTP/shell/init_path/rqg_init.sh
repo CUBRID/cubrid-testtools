@@ -55,10 +55,106 @@ function get_all_table_names()
    echo "$tables"
 }
 
+# DBD::cubrid bundles its own CCI, so a broker that requires a newer CAS protocol
+# than that CCI refuses the connection (11.5 requires PROTOCOL_V13 since CBRD-26929).
+# To speak the protocol of the engine under test, build DBD::cubrid against the CCI
+# installed with the engine ($CUBRID/include/cas_cci.h, $CUBRID/lib/libcascci.so)
+# and put it ahead of the preinstalled driver. A build is cached per CCI header,
+# engine path (kept as the driver's RPATH), perl, DBI and driver source, so it is
+# redone only when one of them changes.
+DBD_CUBRID_SRC_URL=${DBD_CUBRID_SRC_URL:-https://github.com/CUBRID/cubrid-perl/archive}
+DBD_CUBRID_SRC_COMMIT=${DBD_CUBRID_SRC_COMMIT:-d7ae65e7af770fd20475cb84d8a792ef20921a51}
+DBD_CUBRID_HOME=${DBD_CUBRID_HOME:-$HOME/.dbd_cubrid}
+
+function rqg_prepare_dbd_cubrid()
+{
+    if [ -n "$RQG_DBD_CUBRID_PREPARED" ];then
+        return 0
+    fi
+    RQG_DBD_CUBRID_PREPARED=1
+
+    if [ ! -f $CUBRID/include/cas_cci.h -o ! -e $CUBRID/lib/libcascci.so ];then
+        echo "no CCI under $CUBRID, use the preinstalled DBD::cubrid"
+        return 0
+    fi
+
+    case ":$LD_LIBRARY_PATH:" in
+        *":$CUBRID/lib:"*) ;;
+        *) export LD_LIBRARY_PATH=$CUBRID/lib:$LD_LIBRARY_PATH ;;
+    esac
+
+    local key=`(cat $CUBRID/include/cas_cci.h; echo $CUBRID; perl -MConfig -e 'print "$Config{version} $Config{archname}"'; perl -MDBI -e 'print $DBI::VERSION'; echo $DBD_CUBRID_SRC_COMMIT) | md5sum | cut -c1-16`
+    local inst_dir=$DBD_CUBRID_HOME/$key
+    local build_dir=$DBD_CUBRID_HOME/build.$$
+    local build_log=$DBD_CUBRID_HOME/build_$key.log
+
+    if [ ! -d $inst_dir ];then
+        mkdir -p $DBD_CUBRID_HOME
+        (
+            set -e
+            tarball=$DBD_CUBRID_HOME/cubrid-perl-$DBD_CUBRID_SRC_COMMIT.tar.gz
+            if [ ! -s $tarball ];then
+                curl -sSfL --connect-timeout 10 --max-time 120 --retry 2 -o $tarball.tmp $DBD_CUBRID_SRC_URL/$DBD_CUBRID_SRC_COMMIT.tar.gz
+                mv $tarball.tmp $tarball
+            fi
+            rm -rf $build_dir
+            mkdir -p $build_dir/src
+            tar -xzf $tarball -C $build_dir/src --strip-components=1
+            cd $build_dir/src
+
+            # An empty stub whose SONAME is the unversioned name: the driver records
+            # NEEDED libcascci.so and loads $CUBRID/lib/libcascci.so of any engine.
+            mkdir -p cci-stub
+            `perl -MConfig -e 'print $Config{cc}'` -shared -fPIC -Wl,-soname,libcascci.so -o cci-stub/libcascci.so -x c /dev/null
+            # Makefile.PL always runs build_cci.sh, which returns at once when this file exists.
+            mkdir -p cci-src/cci/.libs
+            : > cci-src/cci/.libs/libcascci.a
+
+            unset PERL_MM_OPT PERL_MB_OPT
+            dbi_arch_dir=`perl -MDBI::DBD -e 'print DBI::DBD::dbd_dbi_arch_dir()' 2>/dev/null | tail -1`
+            # --no-as-needed: the stub defines no symbol, so a linker that defaults to
+            # --as-needed would drop it. LDDLFLAGS comes before the libraries on the link line.
+            perl Makefile.PL INSTALL_BASE=$build_dir/install \
+                INC="-I$CUBRID/include -I$dbi_arch_dir" \
+                LIBS="-lpthread -lstdc++ -L$build_dir/src/cci-stub -lcascci" \
+                MYEXTLIB= \
+                LDDLFLAGS="`perl -MConfig -e 'print $Config{lddlflags}'` -Wl,--no-as-needed"
+            # MakeMaker would record the stub directory as RPATH, and a DT_RPATH entry is
+            # searched before LD_LIBRARY_PATH, loading the empty stub. Point it to the
+            # engine library directory instead (an empty RPATH would mean the current directory).
+            make LD_RUN_PATH=$CUBRID/lib
+            make install LD_RUN_PATH=$CUBRID/lib
+            driver_so=`find $build_dir/install -name cubrid.so -path '*/auto/DBD/cubrid/*' | head -1`
+            if ! readelf -d $driver_so | grep -q 'NEEDED.*\[libcascci\.so\]'; then
+                echo "libcascci.so is not in the NEEDED entries of $driver_so"
+                exit 1
+            fi
+            # Bind every symbol now, so a CCI function missing from the engine fails here.
+            PERL5LIB=$build_dir/install/lib/perl5:$PERL5LIB LD_BIND_NOW=1 perl -MDBD::cubrid -e 'print "DBD::cubrid $DBD::cubrid::VERSION loaded\n"'
+            mv $build_dir/install $inst_dir
+        ) > $build_log 2>&1
+        rm -rf $build_dir
+        if [ ! -d $inst_dir ];then
+            # Not a test result: the preinstalled driver still works with engines that
+            # accept its protocol, so report it and go on with that driver.
+            echo "fail to build DBD::cubrid with the CCI of $CUBRID, use the preinstalled DBD::cubrid (see $build_log)"
+            return 0
+        fi
+    fi
+
+    export PERL5LIB=$inst_dir/lib/perl5:$PERL5LIB
+}
+
+function rqg_perl()
+{
+    rqg_prepare_dbd_cubrid
+    perl "$@"
+}
+
 function run_gendata()
 {
    param_options=$*
-   perl $RQG_HOME/gendata.pl $param_options
+   rqg_perl $RQG_HOME/gendata.pl $param_options
    if [ $? -ne 0 ];then
 	write_nok "generate data fail, please check your parameter $param_options"
    fi
@@ -67,13 +163,13 @@ function run_gendata()
 function run_gendata_without_check()
 {
    param_options=$*
-   perl $RQG_HOME/gendata.pl $param_options
+   rqg_perl $RQG_HOME/gendata.pl $param_options
 }
 
 function run_gengrammar()
 {
    param_options=$*
-   perl $RQG_HOME/gengrammar.pl $param_options
+   rqg_perl $RQG_HOME/gengrammar.pl $param_options
    if [ $? -ne 0 ];then
         write_nok "generate Grammar fail, please check your parameter $param_options"
    fi
@@ -83,14 +179,14 @@ function run_gengrammar()
 function run_gengrammar_without_check()
 {
    param_options=$*
-   perl $RQG_HOME/gengrammar.pl $param_options
+   rqg_perl $RQG_HOME/gengrammar.pl $param_options
 }
 
 
 function run_gensql()
 {
    param_options=$*
-   perl $RQG_HOME/gensql.pl $param_options
+   rqg_perl $RQG_HOME/gensql.pl $param_options
    if [ $? -ne 0 ];then
         write_nok "generate sql fail, please check your parameter $param_options"
    fi
@@ -99,7 +195,7 @@ function run_gensql()
 function run_gensql_without_check()
 {
    param_options=$*
-   perl $RQG_HOME/gensql.pl $param_options
+   rqg_perl $RQG_HOME/gensql.pl $param_options
 
 }
 
@@ -107,7 +203,7 @@ function run_gentest()
 {
    param_options=$*
    local res=0
-   perl $RQG_HOME/gentest.pl $param_options > gentest.log 2<&1
+   rqg_perl $RQG_HOME/gentest.pl $param_options > gentest.log 2<&1
    if [ $? -ne 0 ];then
         write_nok "generate test fail, please check your parameter $param_options"
         res=1
@@ -129,13 +225,13 @@ function run_gentest()
 function run_gentest_without_check()
 {
    param_options=$*
-   perl $RQG_HOME/gentest.pl $param_options
+   rqg_perl $RQG_HOME/gentest.pl $param_options
 }
 
 function run_genall()
 {
    param_options=$*
-   perl $RQG_HOME/runall.pl $param_options
+   rqg_perl $RQG_HOME/runall.pl $param_options
    if [ $? -ne 0 ];then
         write_nok "run all test fail, please check your parameter $param_options"
    fi
@@ -145,7 +241,7 @@ function run_genall()
 function run_genall_without_check()
 {
    param_options=$*
-   perl $RQG_HOME/runall.pl $param_options
+   rqg_perl $RQG_HOME/runall.pl $param_options
 }
 
 function rqg_do_backup_db()
