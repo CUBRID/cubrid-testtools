@@ -111,16 +111,23 @@ function rqg_prepare_dbd_cubrid()
 
             unset PERL_MM_OPT PERL_MB_OPT
             dbi_arch_dir=`perl -MDBI::DBD -e 'print DBI::DBD::dbd_dbi_arch_dir()' 2>/dev/null | tail -1`
+            # --no-as-needed: the stub defines no symbol, so a linker that defaults to
+            # --as-needed would drop it. LDDLFLAGS comes before the libraries on the link line.
             perl Makefile.PL INSTALL_BASE=$build_dir/install \
                 INC="-I$CUBRID/include -I$dbi_arch_dir" \
                 LIBS="-lpthread -lstdc++ -L$build_dir/src/cci-stub -lcascci" \
                 MYEXTLIB= \
-                LDDLFLAGS="`perl -MConfig -e 'print $Config{lddlflags}'`"
+                LDDLFLAGS="`perl -MConfig -e 'print $Config{lddlflags}'` -Wl,--no-as-needed"
             # MakeMaker would record the stub directory as RPATH, and a DT_RPATH entry is
             # searched before LD_LIBRARY_PATH, loading the empty stub. Point it to the
             # engine library directory instead (an empty RPATH would mean the current directory).
             make LD_RUN_PATH=$CUBRID/lib
             make install LD_RUN_PATH=$CUBRID/lib
+            driver_so=`find $build_dir/install -name cubrid.so -path '*/auto/DBD/cubrid/*' | head -1`
+            if ! readelf -d $driver_so | grep -q 'NEEDED.*\[libcascci\.so\]'; then
+                echo "libcascci.so is not in the NEEDED entries of $driver_so"
+                exit 1
+            fi
             # Bind every symbol now, so a CCI function missing from the engine fails here.
             PERL5LIB=$build_dir/install/lib/perl5:$PERL5LIB LD_BIND_NOW=1 perl -MDBD::cubrid -e 'print "DBD::cubrid $DBD::cubrid::VERSION loaded\n"'
             mv $build_dir/install $inst_dir
