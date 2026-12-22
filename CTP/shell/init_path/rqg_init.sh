@@ -60,7 +60,8 @@ function get_all_table_names()
 # To speak the protocol of the engine under test, build DBD::cubrid against the CCI
 # installed with the engine ($CUBRID/include/cas_cci.h, $CUBRID/lib/libcascci.so)
 # and put it ahead of the preinstalled driver. A build is cached per CCI header,
-# perl, DBI and driver source, so it is redone only when one of them changes.
+# engine path (kept as the driver's RPATH), perl, DBI and driver source, so it is
+# redone only when one of them changes.
 DBD_CUBRID_SRC_URL=${DBD_CUBRID_SRC_URL:-https://github.com/CUBRID/cubrid-perl/archive}
 DBD_CUBRID_SRC_COMMIT=${DBD_CUBRID_SRC_COMMIT:-d7ae65e7af770fd20475cb84d8a792ef20921a51}
 DBD_CUBRID_HOME=${DBD_CUBRID_HOME:-$HOME/.dbd_cubrid}
@@ -82,7 +83,7 @@ function rqg_prepare_dbd_cubrid()
         *) export LD_LIBRARY_PATH=$CUBRID/lib:$LD_LIBRARY_PATH ;;
     esac
 
-    local key=`(cat $CUBRID/include/cas_cci.h; perl -MConfig -e 'print "$Config{version} $Config{archname}"'; perl -MDBI -e 'print $DBI::VERSION'; echo $DBD_CUBRID_SRC_COMMIT) | md5sum | cut -c1-16`
+    local key=`(cat $CUBRID/include/cas_cci.h; echo $CUBRID; perl -MConfig -e 'print "$Config{version} $Config{archname}"'; perl -MDBI -e 'print $DBI::VERSION'; echo $DBD_CUBRID_SRC_COMMIT) | md5sum | cut -c1-16`
     local inst_dir=$DBD_CUBRID_HOME/$key
     local build_dir=$DBD_CUBRID_HOME/build.$$
     local build_log=$DBD_CUBRID_HOME/build_$key.log
