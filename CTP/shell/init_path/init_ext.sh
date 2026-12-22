@@ -285,6 +285,20 @@ function cubrid_ha_start {
 	# wait until the master is active: a to-be-active master rejects updates (as wait_for_active of ha_common.sh does)
 	check_with_loop 120 "cubrid changemode hatestdb@localhost" "current HA running mode is active" true
 
+	# wait until the applylogdb of every slave and replica has written its start point to db_ha_apply_info:
+	# without that row it starts at the end of the copied log, and skips what the test runs on the master before
+	# (check_with_loop runs the command without quotes, so the query is given as a file)
+	# the row for the log of this master: its copied_log_path ends with hatestdb_<master hostname> and the closing quote of csql -l
+	local master_host=`hostname | sed 's/\./\\\\./g'`
+	local apply_info_sql=`mktemp`
+	local host_ip
+	echo "select copied_log_path from db_ha_apply_info;" > $apply_info_sql
+	for host in $ha_hosts $@ ; do
+		eval "host_ip=\$${host}_IP"
+		check_with_loop 120 "csql -u dba hatestdb@${host_ip} -l -i $apply_info_sql" "/hatestdb_${master_host}'" true
+	done
+	rm -f $apply_info_sql
+
 	cubrid hb status
 }
 
