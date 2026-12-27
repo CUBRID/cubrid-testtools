@@ -36,12 +36,20 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.runner.JUnitCore;
 import org.junit.runner.Request;
 import org.junit.runner.Result;
+import org.junit.runner.notification.Failure;
 import org.junit.runner.notification.RunListener;
 
 public class JdbcLocalTest {
+
+    private static final Pattern HARNESS_FRAME =
+            Pattern.compile(
+                    "\\s+at (org\\.junit\\.|junit\\.|sun\\.reflect\\.|jdk\\.internal\\.reflect\\.|java\\.lang\\.reflect\\.|"
+                            + "com\\.navercorp\\.cubridqa\\.shell\\.main\\.)");
 
     private Context context;
     Log runCaseLog;
@@ -161,7 +169,7 @@ public class JdbcLocalTest {
             succCaseCount++;
         } else {
             isSucc = false;
-            failureMessage += result == null ? "" : result.getFailures().get(0).getMessage();
+            failureMessage += result == null ? "" : describe(result.getFailures());
             failCaseCount++;
         }
 
@@ -195,6 +203,22 @@ public class JdbcLocalTest {
                         false,
                         Constants.SKIP_TYPE_NO,
                         0);
+    }
+
+    /**
+     * Every failure with its exception, message, causes and stack. The frames of JUnit, of the
+     * reflection under it and of this class are the same in every failure and are left out.
+     */
+    static String describe(List<Failure> failures) {
+        StringBuilder text = new StringBuilder();
+        for (Failure failure : failures) {
+            for (String line : failure.getTrace().split("\r?\n")) {
+                if (!HARNESS_FRAME.matcher(line).lookingAt()) {
+                    text.append(line).append(Constants.LINE_SEPARATOR);
+                }
+            }
+        }
+        return text.toString();
     }
 
     private String convertCaseName(String caseFullName) {
