@@ -602,9 +602,7 @@ public class Test {
                     cat = "CORE";
                     error = "FOUND CORE FILE on host " + ssh.getUser() + "@" + hitHost;
 
-                    checkScript =
-                            new GeneralScriptInput(
-                                    "find $CUBRID -name \"core.*\" -exec analyzer.sh {} \\;");
+                    checkScript = new GeneralScriptInput("print_crash.sh $CUBRID 2>&1");
                     coreStack = ssh.execute(checkScript);
                 }
 

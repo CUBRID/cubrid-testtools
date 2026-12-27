@@ -193,6 +193,10 @@ function checkCoreAndFatalError
         then
             version=`cubrid_rel|grep CUBRID|sed 's/).*$//g'|sed 's/^.*(//g'`
             errorfile="error_${version}_"`date "+%Y%m%d%H%M%S"`
+            # for the result of the case (Test.java reads what stands between the two lines)
+            echo "CRASH EVIDENCE BEGIN"
+            ${ctlpath}/../../common/script/print_crash.sh $ctlpath $CUBRID $casedir 2>&1
+            echo "CRASH EVIDENCE END"
             backup_dir=~/error_backup/${errorfile}
             mkdir -p $backup_dir
             while read line 

@@ -247,6 +247,11 @@ public class Test {
             for (String e : errors) {
                 this.addResultItem("NOK", e);
             }
+            int begin = result.lastIndexOf("CRASH EVIDENCE BEGIN");
+            int end = result.lastIndexOf("CRASH EVIDENCE END");
+            if (begin != -1 && end > begin) {
+                this.addResultItem(null, result.substring(begin + 21, end));
+            }
         }
 
         if (passFlag == true) {
