@@ -224,7 +224,7 @@ public class Test {
                                         "============================= CONSOLE OUTPUT =============================")
                                 .append(Constants.LINE_SEPARATOR);
                         resultCont.append(consoleOutput);
-                        resultCont.append(getEngineLogs());
+                        resultCont.append(getEngineLogs(resultCont.length()));
                     }
 
                     String resultContString = resultCont.toString();
@@ -818,14 +818,18 @@ public class Test {
     /**
      * The logs of server and brokers of a failed case, before the next case empties them; of an HA
      * case those of every host. With connections of its own: the one of the case may be hung.
+     *
+     * <p>FeedbackDB keeps the first and the last 64 K characters of a result. So the logs take what
+     * the result has left of these 128 K, and never more than 32 K when it is long already.
      */
-    private String getEngineLogs() {
+    private String getEngineLogs(int resultLength) {
         if (context.isWindows) {
             return "";
         }
         ArrayList<String> hosts = new ArrayList<String>();
         hosts.add(null);
         hosts.addAll(context.getRelatedHosts(currEnvId));
+        int room = Math.max(32 * 1024, 120 * 1024 - resultLength) / hosts.size();
 
         StringBuffer logs = new StringBuffer();
         for (String h : hosts) {
@@ -837,7 +841,8 @@ public class Test {
                                 : ShellHelper.createTestNodeConnect(context, currEnvId, h);
                 ShellHelper.applySecondaryReadTimeout(ssh1);
                 ShellScriptInput script = new ShellScriptInput();
-                script.addCommand("source $init_path/shell_utils.sh && print_engine_logs");
+                script.addCommand(
+                        "source $init_path/shell_utils.sh && print_engine_logs " + room * 3 / 4);
                 String text = ssh1.execute(script);
                 logs.append(Constants.LINE_SEPARATOR)
                         .append("============================= ENGINE LOGS")
