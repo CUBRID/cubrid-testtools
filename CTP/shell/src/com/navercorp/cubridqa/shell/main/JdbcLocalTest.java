@@ -48,7 +48,7 @@ public class JdbcLocalTest {
 
     private static final Pattern HARNESS_FRAME =
             Pattern.compile(
-                    "\\s+at (org\\.junit\\.|junit\\.|sun\\.reflect\\.|jdk\\.internal\\.reflect\\.|java\\.lang\\.reflect\\.|"
+                    "\\s+at (?:[\\w.]+(?:@[\\w.]+)?/)?(org\\.junit\\.|junit\\.|sun\\.reflect\\.|jdk\\.internal\\.reflect\\.|java\\.lang\\.reflect\\.|"
                             + "com\\.navercorp\\.cubridqa\\.shell\\.main\\.)");
 
     private Context context;
