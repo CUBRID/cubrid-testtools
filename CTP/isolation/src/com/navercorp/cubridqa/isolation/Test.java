@@ -197,7 +197,7 @@ public class Test {
         // the columns above cut a line at about 90 characters, and the transcript is nowhere else
         script.addCommand("cd " + d);
         script.addCommand(
-                "ends() { if [ $(wc -c < $1) -le 65536 ]; then cat $1;"
+                "ends() { [ -f $1 ] || return 0; if [ $(wc -c < $1) -le 65536 ]; then cat $1;"
                         + " else head -c 32768 $1; echo; echo '... middle left out ...'; tail -c 32768 $1; fi; }");
         script.addCommand("echo; echo '" + title("F U L L   L I N E S") + "'");
         script.addCommand(
