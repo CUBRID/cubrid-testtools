@@ -233,3 +233,30 @@ function do_save_snapshot_by_type {
     host_ip=`hostname -i`
     echo " : NOK found ${kind} error on host $host_ip (${backup_dir})" >> ${result_file_full_name}
 }
+
+# print_engine_logs: the logs of server, broker and utilities as a failed case left them, for its result. $CUBRID/log is
+# emptied before every case. Of a long file both ends are printed; all in all at most about 200 KB.
+function print_engine_logs {
+    local each=24576 left=204800 f size
+    cd $CUBRID/log 2>/dev/null || return 0
+    { ls server/*.err; ls broker/error_log/*; ls *.log *.err; find . -type f | sed 's#^\./##' | sort; } 2>/dev/null | awk '!seen[$0]++' | grep -v 'core\|\.tar' |
+    while read -r f
+    do
+        size=`wc -c < "$f" 2>/dev/null`
+        [ "${size:-0}" -gt 0 ] || continue
+        echo "----- log/$f ($size bytes)"
+        if [ $left -le 0 ]; then
+            continue
+        elif [ $size -le $each ]; then
+            cat "$f"
+            left=$((left - size))
+        else
+            head -c 4096 "$f"
+            echo
+            echo "... $((size - each)) bytes left out ..."
+            tail -c $((each - 4096)) "$f"
+            left=$((left - each))
+        fi
+        echo
+    done | tr -d '\000'
+}

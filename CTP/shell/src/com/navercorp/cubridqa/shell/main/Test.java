@@ -224,6 +224,7 @@ public class Test {
                                         "============================= CONSOLE OUTPUT =============================")
                                 .append(Constants.LINE_SEPARATOR);
                         resultCont.append(consoleOutput);
+                        resultCont.append(getEngineLogs());
                     }
 
                     String resultContString = resultCont.toString();
@@ -812,6 +813,48 @@ public class Test {
                 }
             }
         }
+    }
+
+    /**
+     * The logs of server and brokers of a failed case, before the next case empties them; of an HA
+     * case those of every host. With connections of its own: the one of the case may be hung.
+     */
+    private String getEngineLogs() {
+        if (context.isWindows) {
+            return "";
+        }
+        ArrayList<String> hosts = new ArrayList<String>();
+        hosts.add(null);
+        hosts.addAll(context.getRelatedHosts(currEnvId));
+
+        StringBuffer logs = new StringBuffer();
+        for (String h : hosts) {
+            SSHConnect ssh1 = null;
+            try {
+                ssh1 =
+                        h == null
+                                ? ShellHelper.createTestNodeConnect(context, currEnvId)
+                                : ShellHelper.createTestNodeConnect(context, currEnvId, h);
+                ShellHelper.applySecondaryReadTimeout(ssh1);
+                ShellScriptInput script = new ShellScriptInput();
+                script.addCommand("source $init_path/shell_utils.sh && print_engine_logs");
+                String text = ssh1.execute(script);
+                logs.append(Constants.LINE_SEPARATOR)
+                        .append("============================= ENGINE LOGS")
+                        .append(h == null ? "" : " OF " + h)
+                        .append(" =============================")
+                        .append(Constants.LINE_SEPARATOR)
+                        .append(text)
+                        .append(Constants.LINE_SEPARATOR);
+            } catch (Exception e) {
+                workerLog.println("[ERROR] fail to read the engine logs: " + e.getMessage());
+            } finally {
+                if (ssh1 != null) {
+                    ssh1.close();
+                }
+            }
+        }
+        return logs.toString();
     }
 
     public String doSaveNormalErrorLog() throws JSchException {
