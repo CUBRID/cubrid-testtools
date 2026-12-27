@@ -174,6 +174,11 @@ public class Test {
         System.out.println("[ENV STOP] " + currEnvId);
     }
 
+    private static String title(String name) {
+        String line = "===================================================================";
+        return line + " " + name + " " + line;
+    }
+
     private String showDifferenceBetweenAnswerAndResult(String testCaseFullName) {
         testCaseFullName = CommonUtils.replace(testCaseFullName, "\\", "/");
         int p = testCaseFullName.lastIndexOf("/");
@@ -189,6 +194,25 @@ public class Test {
         script.addCommand("touch " + resultFilename);
         script.addCommand("mkdir -p " + d + "/result/");
         script.addCommand("diff -a -y -W 185 " + answerFilename + " " + resultFilename);
+        // the columns above cut a line at about 90 characters, and the transcript is nowhere else
+        script.addCommand("cd " + d);
+        script.addCommand(
+                "ends() { if [ $(wc -c < $1) -le 65536 ]; then cat $1;"
+                        + " else head -c 32768 $1; echo; echo '... middle left out ...'; tail -c 32768 $1; fi; }");
+        script.addCommand("echo; echo '" + title("F U L L   L I N E S") + "'");
+        script.addCommand(
+                "for a in answer/"
+                        + n
+                        + ".answer*; do diff -a -u $a result/"
+                        + n
+                        + ".log; done"
+                        + " > result/"
+                        + n
+                        + ".diff 2>&1; ends result/"
+                        + n
+                        + ".diff");
+        script.addCommand("echo; echo '" + title("T R A N S C R I P T") + "'");
+        script.addCommand("ends result/" + n + ".transcript 2>&1");
         try {
             result = ssh.execute(script);
         } catch (Exception e) {

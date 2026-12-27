@@ -278,6 +278,8 @@ function run_test_case
 	if [ -f $casedir/result/${casename}.result ]
 	then
 	   cp $casedir/result/${casename}.result $casedir/result/${casename}.log
+	   # write_nok replaces .result by its verdict, and .log loses the lines a verdict must not depend on
+	   cp $casedir/result/${casename}.result $casedir/result/${casename}.transcript
 	   format_ctl_result $casedir/result/${casename}.log
 		if [ ${client} = "qaoracle" ]; then
 		format_ctl_result_oracle $casedir/result/${casename}.log
