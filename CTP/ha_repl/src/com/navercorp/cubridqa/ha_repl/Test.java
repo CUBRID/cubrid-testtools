@@ -1078,12 +1078,12 @@ public class Test {
                     }
                 }
                 error = error + " (" + Constants.DIR_ERROR_BACKUP + "/" + resultId + ".tar.gz)";
-                mlog.println(error);
+            }
+            mlog.println(error);
 
-                this.userInfo.append(error).append(Constants.LINE_SEPARATOR);
-                if (coreStack != null && coreStack.trim().equals("") == false) {
-                    this.userInfo.append(coreStack).append(Constants.LINE_SEPARATOR);
-                }
+            this.userInfo.append(error).append(Constants.LINE_SEPARATOR);
+            if (coreStack != null && coreStack.trim().equals("") == false) {
+                this.userInfo.append(coreStack).append(Constants.LINE_SEPARATOR);
             }
 
             failures.add("[NOK] " + error);
