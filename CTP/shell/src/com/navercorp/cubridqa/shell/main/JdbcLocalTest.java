@@ -175,7 +175,12 @@ public class JdbcLocalTest {
             succCaseCount++;
         } else {
             isSucc = false;
-            failureMessage += result == null ? "" : describe(result.getFailures());
+            try {
+                failureMessage += result == null ? "" : describe(result.getFailures());
+            } catch (Throwable t) {
+                // an exception of the test case that cannot be printed must not end the run
+                failureMessage += "[the failure cannot be written: " + t.getClass().getName() + "]";
+            }
             failCaseCount++;
         }
 
