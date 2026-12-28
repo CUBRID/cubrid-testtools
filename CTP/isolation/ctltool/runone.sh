@@ -47,6 +47,7 @@ function write_nok()
 
 function format_ctl_result()
 {
+    local i    # the main loop counts the tries with an i of its own
     if [ -n "$1" ];then
         sed -i '/Success to commit the transaction/d' $1
         sed -i '/Success to rollback the transaction/d' $1

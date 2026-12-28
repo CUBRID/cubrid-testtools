@@ -213,11 +213,12 @@ public class Test {
                         + n
                         + ".diff 65536");
         script.addCommand("echo; echo '" + title("T R A N S C R I P T") + "'");
-        // the tries share the size, so that none of them is cut out as "the middle"
+        // each try has room of its own, so that none of them is cut out as "the middle"
         script.addCommand("set -- result/" + n + ".transcript.*");
+        script.addCommand("size=$((163840 / $#)); [ $size -le 65536 ] || size=65536");
         script.addCommand(
                 "for t in $*; do [ -f $t ] || continue; echo \"##### retry count: ${t##*.}\";"
-                        + " ends $t $((65536 / $#)); echo; done 2>&1");
+                        + " ends $t $size; echo; done 2>&1");
         try {
             result = ssh.execute(script);
         } catch (Exception e) {
