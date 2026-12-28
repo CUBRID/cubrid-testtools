@@ -61,7 +61,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.text.NumberFormat;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
@@ -729,9 +731,7 @@ public class ConsoleBO extends Executor {
                     e.printStackTrace();
                     reason = e.toString();
                 }
-                String log = getServerLogEnd(coreFileName);
-                // several cores of one server share its log
-                if (logText.indexOf(log) == -1) logText.append(log);
+                logText.append(getServerLogEnd(coreFileName, logText));
                 if (callStackInfo != null
                         && callStackInfo.length > 2
                         && callStackInfo[1] != null
@@ -754,7 +754,13 @@ public class ConsoleBO extends Executor {
                 } else {
                     // a core without a stack is still a crash: say so, and why
                     String line = System.getProperty("line.separator");
-                    headerText.append(coreName + " [unknown] No stack: " + reason + line);
+                    String process =
+                            callStackInfo != null
+                                            && callStackInfo.length > 2
+                                            && callStackInfo[2] != null
+                                    ? callStackInfo[2]
+                                    : "unknown";
+                    headerText.append(coreName + " [" + process + "] No stack: " + reason + line);
                     bodyText.append(
                             line + "==================" + coreName + "==================" + line);
                     bodyText.append(
@@ -779,9 +785,11 @@ public class ConsoleBO extends Executor {
     /**
      * The end of the error log of the server that left the core: the last one written until the
      * core was complete. This runs after the last case, so the newest log belongs to a server that
-     * was started later.
+     * was started later. The two times show whether it can be the log of that server: one that was
+     * started again within the minute writes into the same file. Empty when the log is already in
+     * logText, because several cores of one server share its log.
      */
-    private static String getServerLogEnd(File coreFile) {
+    private static String getServerLogEnd(File coreFile, StringBuffer logText) {
         File[] logs = new File(CubridUtil.getCubridPath() + "/log/server").listFiles();
         File log = null;
         for (int i = 0; logs != null && i < logs.length; i++) {
@@ -795,6 +803,11 @@ public class ConsoleBO extends Executor {
         if (log == null || coreFile.lastModified() - log.lastModified() > SERVER_LOG_MAX_AGE_MS) {
             return "";
         }
+        String title = "END OF THE SERVER LOG " + log.getName();
+        if (logText.indexOf(title) != -1) {
+            return "";
+        }
+        SimpleDateFormat time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         RandomAccessFile in = null;
         try {
             in = new RandomAccessFile(log, "r");
@@ -804,8 +817,14 @@ public class ConsoleBO extends Executor {
             in.readFully(end);
             String line = System.getProperty("line.separator");
             return line
-                    + "END OF THE SERVER LOG "
-                    + log.getName()
+                    + title
+                    + " (last written "
+                    + time.format(new Date(log.lastModified()))
+                    + ", "
+                    + coreFile.getName()
+                    + " "
+                    + time.format(new Date(coreFile.lastModified()))
+                    + ")"
                     + line
                     + new String(end, "UTF-8").replace("\0", "")
                     + line;

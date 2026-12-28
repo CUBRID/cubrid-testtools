@@ -247,10 +247,18 @@ public class Test {
             for (String e : errors) {
                 this.addResultItem("NOK", e);
             }
-            int begin = result.lastIndexOf("CRASH EVIDENCE BEGIN");
-            int end = result.lastIndexOf("CRASH EVIDENCE END");
-            if (begin != -1 && end > begin) {
-                this.addResultItem(null, result.substring(begin + 21, end));
+            // one block for each try that crashed; "set -x" shows the two marks too, but not at the
+            // start of a line
+            String endMark = "\nCRASH EVIDENCE END";
+            int begin = result.indexOf("\nCRASH EVIDENCE BEGIN");
+            while (begin != -1) {
+                int end = result.indexOf(endMark, begin);
+                if (end == -1) {
+                    break;
+                }
+                end += endMark.length();
+                this.addResultItem(null, result.substring(begin + 1, end));
+                begin = result.indexOf("\nCRASH EVIDENCE BEGIN", end);
             }
         }
 

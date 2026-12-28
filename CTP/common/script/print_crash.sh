@@ -24,22 +24,43 @@
 # USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
 #
 # print_crash.sh [directory...]: what a crash left behind, for the result of the failed case: the stack of every core
-# file in the directories (default: $CUBRID), and the end of the error logs of the servers, where a server writes why
-# it gives up. When a stack cannot be read, the reason is printed instead of nothing.
+# file in the directories (default: $CUBRID), the fatal errors in the logs, and the end of the error logs of the
+# servers, where a server writes why it gives up. When a stack cannot be read, the reason is printed instead of nothing.
+# Once the stacks have taken MAX_SECS or MAX_CHARS, the remaining cores (the latest ones) are only named.
+
+MAX_SECS=600
+MAX_CHARS=524288
 
 here=$(cd $(dirname $(readlink -f $0)); pwd)
 [ $# -gt 0 ] || set -- $CUBRID
 
-find "$@" -type f -name "core*" 2>/dev/null | grep -E '/core(\.[0-9][^/]*)?$' | sort | head -n 5 | while read -r core
+start=`date +%s`
+chars=0
+# core.log is a file of the isolation test tool
+find "$@" -type f \( -name core -o -name "core.*" \) ! -name "core.log*" -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d ' ' -f 2- | while read -r core
 do
+    if [ $((`date +%s` - start)) -ge $MAX_SECS ] || [ $chars -ge $MAX_CHARS ]; then
+        name=$(timeout 10 file -b "$core" 2>/dev/null < /dev/null | sed -n "s/.*from '\([^' ]*\).*/\1/p")
+        echo "NO STACK OF $core (not analyzed: the cores before it used up the $MAX_SECS seconds or $MAX_CHARS characters, process ${name:-unknown})"
+        continue
+    fi
     out=$(timeout -k 10 300 bash $here/analyzer.sh "$core" 2>&1 < /dev/null)
     rc=$?
-    echo "$out" | head -c 65536
+    out=$(echo "$out" | head -c 65536)
+    chars=$((chars + ${#out}))
+    echo "$out"
     echo
     if ! echo "$out" | grep -q '^#[0-9]'; then
         echo "NO STACK OF $core (analyzer.sh: status $rc, `which gdb 2>&1 | tail -n 1`, `ls -l "$core" 2>&1`)"
     fi
 done
+
+fatal=$(grep -raF -A 3 "FATAL ERROR" $CUBRID/log 2>/dev/null | head -c 8192 | tr -d '\000')
+if [ -n "$fatal" ]; then
+    echo "=================================== FATAL ERRORS IN $CUBRID/log ==================================="
+    echo "$fatal"
+    echo
+fi
 
 ls -t $CUBRID/log/server/*.err 2>/dev/null | head -n 3 | while read -r log
 do

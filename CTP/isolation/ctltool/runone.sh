@@ -404,6 +404,8 @@ do
         run_test_case 2>&1 >> .test.log  
         if grep 'flag: OK' .test.log ;
         then
+                # a case with the right answer can leave a core too
+                sed -n '/^CRASH EVIDENCE BEGIN$/,/^CRASH EVIDENCE END$/p' .test.log
                 break;
         fi
         cat .test.log
