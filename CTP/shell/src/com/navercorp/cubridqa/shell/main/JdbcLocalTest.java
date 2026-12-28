@@ -52,7 +52,7 @@ public class JdbcLocalTest {
 
     private static final Pattern HARNESS_FRAME =
             Pattern.compile(
-                    "\\s+at (?:[\\w.]+(?:@[\\w.]+)?/)?(org\\.junit\\.|junit\\.|sun\\.reflect\\.|jdk\\.internal\\.reflect\\.|java\\.lang\\.reflect\\.|"
+                    "\\s+at (?:[^/(]*/){0,2}(org\\.junit\\.|junit\\.|sun\\.reflect\\.|jdk\\.internal\\.reflect\\.|java\\.lang\\.reflect\\.|"
                             + "com\\.navercorp\\.cubridqa\\.shell\\.main\\.)");
     private static final int MAX_NEXT_EXCEPTIONS = 10;
     private static final int MAX_NEXT_EXCEPTION_CHARS = 1000;
