@@ -64,8 +64,8 @@ if [ -n "$fatal" ]; then
     echo
 fi
 
-# Since 11.4 a crashing process writes its call stack as text, with or without a core file. Nothing reports a crash that
-# leaves only this, so the oldest files can be of an earlier case: the last ones are printed too.
+# Since 11.4 a crashing process writes its call stack as text, with or without a core file. The oldest files can be of an
+# earlier case: the last ones are printed too.
 dumps=$(find $CUBRID/log/coredump -type f -name "*.coredump" -size +1c -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d ' ' -f 2-)
 if [ -n "$dumps" ]; then
     count=$(echo "$dumps" | wc -l)
