@@ -62,7 +62,8 @@ if [ -n "$fatal" ]; then
     echo
 fi
 
-ls -t $CUBRID/log/server/*.err 2>/dev/null | head -n 3 | while read -r log
+# <db>_latest.err is a link to the newest log
+ls -t $CUBRID/log/server/*.err 2>/dev/null | grep -v "_latest\.err$" | head -n 3 | while read -r log
 do
     if [ -s "$log" ] && [ ! -L "$log" ]; then
         echo "=================================== END OF $log ==================================="
