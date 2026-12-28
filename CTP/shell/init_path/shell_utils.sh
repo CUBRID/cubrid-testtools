@@ -77,19 +77,25 @@ function remove_crash_files {
     rm -f $CUBRID/log/coredump/*.coredump
 }
 
-# remove_ignored_crashes list: the crashes on the list, and the call stacks of the same processes; cub_cas goes with its server.
-# The call stack of another process stays: it is a crash of its own, for example of cub_pl.
+# remove_ignored_crashes list: removes the core files on the list and the call stacks of the ignored processes. An ignored server
+# takes the call stacks of its clients with it. cub_pl and cub_master are not its clients: their crash stays unless it is ignored itself.
 function remove_ignored_crashes {
-    local names="" core name
+    local names="" core stack name
     while read core
     do
-        names="$names `grep "PROCESS NAME" $(get_core_analyzer_file $core)`"
-        rm -rf $core
+        stack=`get_core_analyzer_file $core`
+        if [ "${core%.coredump}" = "$core" ] || grep -qaE -f "$CTP_CORE_EXCLUDE_FILE" $stack; then
+            names="$names `grep "PROCESS NAME" $stack`"
+            rm -rf $core
+        fi
     done < $1
     for core in `find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null`
     do
         name=`grep "PROCESS NAME" $(get_core_analyzer_file $core) | sed 's/.*\[\(.*\)\].*/\1/'`
-        [ "$name" != "cub_cas" ] || name="cub_cas\|cub_server"
+        case "$name" in
+            cub_pl|cub_master) ;;
+            *) name="$name\|cub_server" ;;
+        esac
         if echo "$names" | grep -q "\[\($name\)\]"; then
             rm -f $core
         fi

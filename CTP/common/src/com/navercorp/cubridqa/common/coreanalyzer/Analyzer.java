@@ -171,7 +171,9 @@ public class Analyzer {
         StringBuilder stack = new StringBuilder();
         int index = 0;
 
-        this.processName = extractCoreProcessName(coreName);
+        // "cub_pl_20261228134352.598.coredump"; the file is empty until the process has written it
+        this.processName =
+                extractCoreProcessName(coreName.replaceFirst("_[\\d.]+\\.coredump$", ""));
         for (String line :
                 Files.readAllLines(Paths.get(coreFilename), StandardCharsets.ISO_8859_1)) {
             Matcher frame = CALL_STACK_FILE_FRAME.matcher(line);
