@@ -201,17 +201,17 @@ public class Test {
                         + " else head -c $(($2 / 2)) $1; echo; echo '... middle left out ...';"
                         + " tail -c $(($2 / 2)) $1; fi; }");
         script.addCommand("echo; echo '" + title("F U L L   L I N E S") + "'");
+        // each answer has room of its own, so that the line which names it is never cut out
+        script.addCommand("set -- answer/" + n + ".answer*");
+        script.addCommand("size=$((65536 / $#))");
         script.addCommand(
-                "for a in answer/"
+                "for a in $*; do diff -a -u $a result/"
                         + n
-                        + ".answer*; do diff -a -u $a result/"
-                        + n
-                        + ".log; done"
-                        + " > result/"
+                        + ".log > result/"
                         + n
                         + ".diff 2>&1; ends result/"
                         + n
-                        + ".diff 65536");
+                        + ".diff $size; done");
         script.addCommand("echo; echo '" + title("T R A N S C R I P T") + "'");
         // each try has room of its own, so that none of them is cut out as "the middle"
         script.addCommand("set -- result/" + n + ".transcript.*");
