@@ -858,6 +858,10 @@ public class Test {
                                 + size
                                 + "; } 2>&1");
                 text = ssh1.execute(script);
+                if (text.length() == 0) {
+                    // the script always prints something
+                    throw new Exception("the connection ended before they were read");
+                }
             } catch (Exception e) {
                 text = "[ERROR] fail to read the engine logs: " + e.getMessage();
                 workerLog.println(text);

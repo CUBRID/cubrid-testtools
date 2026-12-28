@@ -252,8 +252,7 @@ function print_engine_logs {
             title="----- log/$f ($size bytes)"
             part=$((left - ${#title} - 50))    # 50: line ends and the line "left out"
             if [ $part -lt 200 ]; then
-                echo "... no room for the other logs ..."
-                cat > /dev/null
+                echo "... no room for the other logs, up to $((1 + `wc -l`)) files ..."
                 break
             fi
             [ $part -le $each ] || part=$each
