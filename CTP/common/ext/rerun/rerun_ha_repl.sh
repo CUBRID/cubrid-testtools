@@ -211,7 +211,7 @@ function rerun_repl_family() {
 function rerun_repl_case_log() {
     local key=$3 base f pub d=${CTP_HOME}/result/$RERUN_REPL_FAM/current_runtime_logs
     base=${key%.test}
-    rerun_extract_block "$d/feedback.log" " $RERUN_REPL_STAGE/$key " '^[[](OK|NOK|SKIP_BY_MACRO|SKIP_BY_BUG|UNKNOWN)[]] |^=============' |
+    rerun_extract_block "$d/feedback.log" " $RERUN_REPL_STAGE/$key " '^[[](OK|NOK|SKIP_BY_MACRO|SKIP_BY_BUG|UNKNOWN)[]] |^============= PRINT SUMMARY' |
         rerun_case_log_section "feedback.log"
     for f in "$RERUN_REPL_STAGE/$base".*; do
         [ -f "$f" ] || continue
