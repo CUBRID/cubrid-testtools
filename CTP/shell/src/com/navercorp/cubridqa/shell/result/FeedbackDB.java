@@ -55,7 +55,12 @@ public class FeedbackDB implements Feedback {
     Context context;
     DataSource ds = null;
     GenericObjectPool connPool = null;
-    final int MAX_CONTENT_SIZE = 128 * 1024;
+
+    /** Characters kept of a long result: the first and the last half. */
+    public static final int MAX_CONTENT_SIZE = 128 * 1024;
+
+    /** Kept in addition at the end of a failed result, so its engine logs displace nothing. */
+    public static final int ENGINE_LOG_SIZE = 32 * 1024;
 
     int task_id = 0;
     int tbdNum = 0;
@@ -388,7 +393,7 @@ public class FeedbackDB implements Feedback {
         if (lastPassResultCont == null) {
             lastPassResultCont = resultCont;
         }
-        String shellItemResultCont = trimResultContent(resultCont);
+        String shellItemResultCont = trimResultContent(resultCont, flag);
         boolean isExecutedCase = isExecutedCase(skippedType);
 
         if (context.isSkipToSaveSuccCase() == false || flag == false) {
@@ -445,7 +450,7 @@ public class FeedbackDB implements Feedback {
         String sql;
 
         Timestamp d = new Timestamp(System.currentTimeMillis());
-        resultCont = trimResultContent(resultCont);
+        resultCont = trimResultContent(resultCont, flag);
 
         sql =
                 "insert into shell_retry_log(main_id, case_file, env_node, elapse_time, test_result, is_timeout, has_core, result_cont, end_time, is_skipped, retry_count) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -712,19 +717,20 @@ public class FeedbackDB implements Feedback {
         return 0;
     }
 
-    private String trimResultContent(String resultCont) {
+    private String trimResultContent(String resultCont, boolean flag) {
         if (resultCont == null) {
             return null;
         }
 
+        int prefixSize = MAX_CONTENT_SIZE / 2;
+        int suffixSize = MAX_CONTENT_SIZE / 2 + (flag ? 0 : ENGINE_LOG_SIZE);
         int resultContSize = resultCont.length();
-        if (resultContSize <= MAX_CONTENT_SIZE) {
+        if (resultContSize <= prefixSize + suffixSize) {
             return resultCont;
         }
 
-        String resultContPrefix = resultCont.substring(0, MAX_CONTENT_SIZE / 2);
-        String resultContSuffix =
-                resultCont.substring(resultContSize - MAX_CONTENT_SIZE / 2, resultContSize);
+        String resultContPrefix = resultCont.substring(0, prefixSize);
+        String resultContSuffix = resultCont.substring(resultContSize - suffixSize, resultContSize);
         return resultContPrefix
                 + System.getProperty("line.separator")
                 + "********** THE CONTENT LENGTH IS"

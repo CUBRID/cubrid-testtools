@@ -234,30 +234,42 @@ function do_save_snapshot_by_type {
     echo " : NOK found ${kind} error on host $host_ip (${backup_dir})" >> ${result_file_full_name}
 }
 
-# print_engine_logs [bytes]: the logs of server, broker and utilities as a failed case left them, for its result.
-# $CUBRID/log is emptied before every case. Of a long file both ends are printed; all in all about as many bytes as given.
+# print_engine_logs [bytes]: the logs of server, broker and utilities as a failed case left them, for its result; the newest first.
+# $CUBRID/log is emptied before every case. Of a long file both ends are printed; all in all never more bytes than given.
 function print_engine_logs {
-    local left=${1:-32768} each f size
-    each=$((left / 3)); [ $each -le 24576 ] || each=24576
-    cd $CUBRID/log 2>/dev/null || return 0
-    { ls server/*.err; ls broker/error_log/*; ls *.log *.err; find . -type f | sed 's#^\./##' | sort; } 2>/dev/null | awk '!seen[$0]++' | grep -v 'core\|\.tar' |
-    while read -r f
-    do
-        size=`wc -c < "$f" 2>/dev/null`
-        [ "${size:-0}" -gt 0 ] || continue
-        echo "----- log/$f ($size bytes)"
-        if [ $left -le 0 ]; then
-            continue
-        elif [ $size -le $each ]; then
-            cat "$f"
-            left=$((left - size))
-        else
-            head -c $((each / 4)) "$f"
+    local total=${1:-32768} left each part f size title
+    left=$((total - 100))    # the rest is for the last line
+    each=$((total / 3)); [ $each -le 24576 ] || each=24576
+    cd "$CUBRID/log" 2>&1 || return 0
+    { ls -t server/*.err; ls -t broker/error_log/*; ls *.log *.err; find . -type f | sed 's#^\./##' | sort; } 2>/dev/null | awk '!seen[$0]++' | grep -v 'core\|\.tar' |
+    {
+        while read -r f
+        do
+            # <db>_latest.err is a link to a log that is in the list itself
+            [ ! -L "$f" ] || continue
+            { size=`wc -c < "$f"`; } 2>/dev/null
+            [ "${size:-0}" -gt 0 ] || continue
+            title="----- log/$f ($size bytes)"
+            part=$((left - ${#title} - 50))    # 50: line ends and the line "left out"
+            if [ $part -lt 200 ]; then
+                echo "... no room for the other logs ..."
+                cat > /dev/null
+                break
+            fi
+            [ $part -le $each ] || part=$each
+            echo "$title"
+            if [ $size -le $part ]; then
+                head -c $size "$f"
+                part=$size
+            else
+                head -c $((part / 4)) "$f"
+                echo
+                echo "... $((size - part)) bytes left out ..."
+                tail -c $((part - part / 4)) "$f"
+            fi
             echo
-            echo "... $((size - each)) bytes left out ..."
-            tail -c $((each - each / 4)) "$f"
-            left=$((left - each))
-        fi
-        echo
-    done | tr -d '\000'
+            left=$((left - ${#title} - 50 - part))
+        done
+        [ -n "${title:-}" ] || echo "no readable logs in $CUBRID/log"
+    } | tr -d '\000'
 }
