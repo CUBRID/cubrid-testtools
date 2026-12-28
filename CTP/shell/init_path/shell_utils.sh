@@ -77,6 +77,25 @@ function remove_crash_files {
     rm -f $CUBRID/log/coredump/*.coredump
 }
 
+# remove_ignored_crashes list: the crashes on the list, and the call stacks of the same processes; cub_cas goes with its server.
+# The call stack of another process stays: it is a crash of its own, for example of cub_pl.
+function remove_ignored_crashes {
+    local names="" core name
+    while read core
+    do
+        names="$names `grep "PROCESS NAME" $(get_core_analyzer_file $core)`"
+        rm -rf $core
+    done < $1
+    for core in `find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null`
+    do
+        name=`grep "PROCESS NAME" $(get_core_analyzer_file $core) | sed 's/.*\[\(.*\)\].*/\1/'`
+        [ "$name" != "cub_cas" ] || name="cub_cas\|cub_server"
+        if echo "$names" | grep -q "\[\($name\)\]"; then
+            rm -f $core
+        fi
+    done
+}
+
 function do_check_more_errors {
     test_case_dir=$1
     test_case_dir=${test_case_dir%/cases*}
@@ -116,7 +135,7 @@ function do_check_more_errors {
         done < temp_assert_log
 
         if [ $hit_all_cnt -eq $all_core_cnt ] || [ $all_server_core_cnt -gt 0 -a $all_server_core_cnt -eq $hit_server_cnt ]; then
-            remove_crash_files temp_assert_log
+            remove_ignored_crashes temp_assert_log
         fi
     fi
 

@@ -848,6 +848,7 @@ function do_summary_and_clean()
      [ "$sql_interactive" == "yes" ] && return
 
      coreCount=0
+     coreProcesses=""
      resultDirTemp=`cat ${log_filename}|grep "^Result Root Dir"|head -n 1 | tr -d '\r'`
      resultDir=${resultDirTemp#*:}
      resultDir=`echo $resultDir|tr -d '[[:space:]]'`
@@ -884,15 +885,19 @@ function do_summary_and_clean()
          if [ $isCore -ne 0 ];then
              echo "CORE_FILE:$file"
              let "coreCount=coreCount+1"
+             coreProcesses="$coreProcesses $(file "$file")"
          fi
      done <<EOF
 $coreFiles
 EOF
-     #the call stacks that crashed processes wrote themselves (CUBRID 11.4 and later), with or without a core file
+     #the call stacks that crashed processes wrote themselves (CUBRID 11.4 and later), only of processes without a core file above
      for file in $(find "$CUBRID/log/coredump" -type f -name "*.coredump" 2>/dev/null);
      do
-         echo "CORE_FILE:$file"
-         let "coreCount=coreCount+1"
+         process=$(sed -n '1s/^process info : \([^ ]*\).*/\1/p' "$file")
+         if [ -z "$process" ] || [[ "$coreProcesses" != *"from '$process"* ]];then
+             echo "CORE_FILE:$file"
+             let "coreCount=coreCount+1"
+         fi
      done
      
      #print core flag

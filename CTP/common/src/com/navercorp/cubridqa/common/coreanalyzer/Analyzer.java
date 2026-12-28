@@ -38,13 +38,16 @@ public class Analyzer {
 
     /** A frame in a call stack file: "[07] 0x000000000040a1b2: name(args) at file:line". */
     private static final Pattern CALL_STACK_FILE_FRAME =
-            Pattern.compile("\\[\\d+\\] (0x[0-9a-f]+): (.*)");
+            Pattern.compile("\\[\\d+\\] (0x[0-9a-f]+): (.+)");
 
-    /** The engine's functions that write the file. They stand above the frames of the crash. */
+    /**
+     * The engine's functions that write the file, and the frame of the signal. They stand above the
+     * frames of the crash.
+     */
     private static final Pattern CALL_STACK_FILE_WRITER =
             Pattern.compile(
                     "(er_print_crash_callstack|crash_handler|abort_handler|cas_sig_handler|"
-                            + "pl_signal_handler)\\b.*");
+                            + "pl_signal_handler|__restore_rt)\\b.*");
 
     private String coreFilename;
     private String coreName;
