@@ -27,9 +27,24 @@ package com.navercorp.cubridqa.common.coreanalyzer;
 
 import com.navercorp.cubridqa.common.CommonUtils;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class Analyzer {
+
+    /** A frame in a call stack file: "[07] 0x000000000040a1b2: name(args) at file:line". */
+    private static final Pattern CALL_STACK_FILE_FRAME =
+            Pattern.compile("\\[\\d+\\] (0x[0-9a-f]+): (.*)");
+
+    /** The engine's functions that write the file. They stand above the frames of the crash. */
+    private static final Pattern CALL_STACK_FILE_WRITER =
+            Pattern.compile(
+                    "(er_print_crash_callstack|crash_handler|abort_handler|cas_sig_handler|"
+                            + "pl_signal_handler)\\b.*");
 
     private String coreFilename;
     private String coreName;
@@ -86,6 +101,11 @@ public class Analyzer {
 
     public void analyze(boolean fullStack) throws Exception {
 
+        if (coreName.endsWith(".coredump")) {
+            readCallStackFile();
+            return;
+        }
+
         String cmd;
         String result;
 
@@ -133,6 +153,41 @@ public class Analyzer {
         result = LocalInvoker.exec(cmd);
 
         this.detailStack = extractCoreStack(result).trim();
+        String[] info = extractCoreStackDigest(this.detailStack);
+        this.summary = info[0];
+        this.digestStack = info[1];
+    }
+
+    /**
+     * Reads $CUBRID/log/coredump/*.coredump, the call stack that a crashing process writes itself
+     * (CUBRID 11.4 and later). The frames get the form and the numbers of gdb, so that the summary
+     * and the digest are those of a core file.
+     */
+    private void readCallStackFile() throws Exception {
+        String processInfo = "process info :";
+        StringBuilder stack = new StringBuilder();
+        int index = 0;
+
+        this.processName = extractCoreProcessName(coreName);
+        for (String line :
+                Files.readAllLines(Paths.get(coreFilename), StandardCharsets.ISO_8859_1)) {
+            Matcher frame = CALL_STACK_FILE_FRAME.matcher(line);
+            if (line.startsWith(processInfo)) {
+                this.processName =
+                        extractCoreProcessName(line.substring(processInfo.length()).trim());
+            } else if (frame.matches()
+                    && CALL_STACK_FILE_WRITER.matcher(frame.group(2)).matches()) {
+                stack.setLength(0);
+                index = 0;
+            } else if (frame.matches()) {
+                stack.append("#" + index++ + "  " + frame.group(1) + " in ");
+                stack.append(frame.group(2).replaceFirst("\\(", " (")).append("\n");
+            } else {
+                stack.append(line).append("\n");
+            }
+        }
+
+        this.detailStack = stack.toString().trim();
         String[] info = extractCoreStackDigest(this.detailStack);
         this.summary = info[0];
         this.digestStack = info[1];

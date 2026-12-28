@@ -60,6 +60,23 @@ function clear_core_analyzer_files {
     rm -rf $CUBRID/*briefstack*
 }
 
+# find_crash_files directory...: the core files; if there are none, the call stacks that crashed processes wrote themselves
+# (CUBRID 11.4 and later). cub_cas and cub_pl never leave a core file, and no process does where the system keeps none.
+function find_crash_files {
+    local cores=`find "$@" -name "core*" -type f`
+    if [ -n "$cores" ]; then
+        echo "$cores"
+    else
+        find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null
+    fi
+}
+
+# remove_crash_files list: a crash with a core file has its call stack too, so the call stacks always go with it
+function remove_crash_files {
+    cat $1 | xargs -i rm -rf {}
+    rm -f $CUBRID/log/coredump/*.coredump
+}
+
 function do_check_more_errors {
     test_case_dir=$1
     test_case_dir=${test_case_dir%/cases*}
@@ -70,7 +87,7 @@ function do_check_more_errors {
     clear_core_analyzer_files
 
     if [  -f "$CTP_CORE_EXCLUDE_FILE" ]; then
-        find $init_path $CUBRID $test_case_dir -name "core*" -type f > temp_assert_log
+        find_crash_files $init_path $CUBRID $test_case_dir > temp_assert_log
         local hit_all_cnt=0
         local hit_server_cnt=0
         local all_core_cnt=0
@@ -99,15 +116,12 @@ function do_check_more_errors {
         done < temp_assert_log
 
         if [ $hit_all_cnt -eq $all_core_cnt ] || [ $all_server_core_cnt -gt 0 -a $all_server_core_cnt -eq $hit_server_cnt ]; then
-            while read core
-            do
-                rm -rf $core
-            done < temp_assert_log
+            remove_crash_files temp_assert_log
         fi
     fi
 
 
-    find $init_path $CUBRID $test_case_dir -name "core*" -type f>temp_log
+    find_crash_files $init_path $CUBRID $test_case_dir > temp_log
     core_dump_cnt=`cat temp_log|wc -l`
     fatal_err_cnt=`grep -r -n "FATAL ERROR" $CUBRID/log/* | wc -l`
     old_fatal_err_cnt=0
@@ -186,7 +200,7 @@ function do_check_more_errors {
         rm -rf AUTO_${cub_build_id}_${current_datetime}
         cd -
 
-        cat temp_log | xargs -i rm -rf {}
+        remove_crash_files temp_log
         echo $fatal_err_cnt>$CUBRID/log/qa_fatal_error_count.log
     fi
     rm temp_log -f >/dev/null 2>&1

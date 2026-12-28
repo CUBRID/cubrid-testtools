@@ -198,7 +198,7 @@ function uniteName()
 function clean_log_cores()
 {
      rm -rf "$CUBRID/logs/*" 2>&1 > /dev/null
-     find "$CUBRID" "${CTP_HOME}" -type f -name "core*"|xargs -i rm {}
+     find "$CUBRID" "${CTP_HOME}" -type f \( -name "core*" -o -name "*.coredump" \)|xargs -i rm {}
 }
 
 function do_clean()
@@ -888,6 +888,12 @@ function do_summary_and_clean()
      done <<EOF
 $coreFiles
 EOF
+     #the call stacks that crashed processes wrote themselves (CUBRID 11.4 and later), with or without a core file
+     for file in $(find "$CUBRID/log/coredump" -type f -name "*.coredump" 2>/dev/null);
+     do
+         echo "CORE_FILE:$file"
+         let "coreCount=coreCount+1"
+     done
      
      #print core flag
      if [ $coreCount -ne 0 ];then

@@ -543,7 +543,10 @@ function clean_fault_injection_cores()
 {
     local ne_fault_injection_cub_server_core_count=0
     local res=0
-    for x in `find $CUBRID $RQG_HOME . -name "core.*"`;do
+    local crash_files=`find $CUBRID $RQG_HOME . -name "core.*"`
+    # as find_crash_files of shell_utils.sh
+    [ -n "$crash_files" ] || crash_files=`find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null`
+    for x in $crash_files;do
    	 analyzer.sh $x  > analyzer.log 2>&1
    	 if [ -f analyzer.log ];then
    	     local is_fault_injection=`cat analyzer.log|grep -w "fi_handler_random_exit"|wc -l`
@@ -560,6 +563,7 @@ function clean_fault_injection_cores()
 
     if [ $ne_fault_injection_cub_server_core_count -eq 0 ];then
 	find $CUBRID $RQG_HOME . -name "core.[0-9][0-9]*"|xargs -i rm -rf {}
+	rm -f $CUBRID/log/coredump/*.coredump
 	res=0
     else
         res=1

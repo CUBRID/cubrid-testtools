@@ -522,27 +522,35 @@ public class CommonFileUtile {
         return list;
     }
 
+    /**
+     * The new core files; if there are none, the new call stacks that crashed processes wrote
+     * themselves ($CUBRID/log/coredump/*.coredump, CUBRID 11.4 and later).
+     */
     public static List<File> getCoreFiles(String targetDirectory, List<String> existsCoreList) {
         File file = new File(targetDirectory);
         List<File> list = new ArrayList<File>();
+        List<File> callStackList = new ArrayList<File>();
         if (!file.exists()) return list;
-        searchCoreFromChildenDirectory(file, list, existsCoreList);
-        return list;
+        searchCoreFromChildenDirectory(file, list, callStackList, existsCoreList);
+        return list.isEmpty() ? callStackList : list;
     }
 
     private static void searchCoreFromChildenDirectory(
-            File file, List<File> list, List<String> existsCoreList) {
+            File file, List<File> list, List<File> callStackList, List<String> existsCoreList) {
         File[] listFiles = file.listFiles();
         for (File child : listFiles) {
             if (child.isDirectory()) {
-                searchCoreFromChildenDirectory(child, list, existsCoreList);
+                searchCoreFromChildenDirectory(child, list, callStackList, existsCoreList);
             } else {
                 String fileName = child.getName();
                 String suffix = fileName.substring(fileName.indexOf(".") + 1, fileName.length());
-                if (fileName.toUpperCase().startsWith("CORE.") && StringUtils.isNumeric(suffix)) {
+                boolean isCallStack = fileName.endsWith(".coredump");
+                if (isCallStack
+                        || fileName.toUpperCase().startsWith("CORE.")
+                                && StringUtils.isNumeric(suffix)) {
                     if (existsCoreList.isEmpty()
                             || !existsCoreList.contains(child.getAbsolutePath())) {
-                        list.add(child);
+                        (isCallStack ? callStackList : list).add(child);
                         existsCoreList.add(child.getAbsolutePath());
                     }
                 }
