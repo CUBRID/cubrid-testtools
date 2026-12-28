@@ -793,7 +793,9 @@ public class ConsoleBO extends Executor {
         File[] logs = new File(CubridUtil.getCubridPath() + "/log/server").listFiles();
         File log = null;
         for (int i = 0; logs != null && i < logs.length; i++) {
+            // <db>_latest.err is a link to one of the logs
             if (logs[i].getName().endsWith(".err")
+                    && !logs[i].getName().endsWith("_latest.err")
                     && logs[i].length() > 0
                     && logs[i].lastModified() <= coreFile.lastModified() + 1000
                     && (log == null || logs[i].lastModified() > log.lastModified())) {

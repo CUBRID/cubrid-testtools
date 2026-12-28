@@ -24,8 +24,8 @@
 # USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
 #
 # print_crash.sh [directory...]: what a crash left behind, for the result of the failed case: the stack of every core
-# file in the directories (default: $CUBRID), the fatal errors in the logs, and the end of the error logs of the
-# servers, where a server writes why it gives up. When a stack cannot be read, the reason is printed instead of nothing.
+# file in the directories (default: $CUBRID), the fatal errors in the logs, the call stacks that crashed processes wrote
+# themselves, and the end of the error logs of the servers, where a server writes why it gives up. When a stack cannot be read, the reason is printed instead of nothing.
 # Once the stacks have taken MAX_SECS or MAX_CHARS, the remaining cores (the latest ones) are only named.
 
 MAX_SECS=600
@@ -57,9 +57,25 @@ done
 
 fatal=$(grep -raF -A 3 "FATAL ERROR" $CUBRID/log 2>/dev/null | head -c 8192 | tr -d '\000')
 if [ -n "$fatal" ]; then
-    echo "=================================== FATAL ERRORS IN $CUBRID/log ==================================="
+    shown=$(echo "$fatal" | grep -cF "FATAL ERROR")
+    all=$(grep -raF "FATAL ERROR" $CUBRID/log 2>/dev/null | wc -l)
+    echo "=================================== FATAL ERRORS IN $CUBRID/log ($shown of $all) ==================================="
     echo "$fatal"
     echo
+fi
+
+# Since 11.4 a crashing process writes its call stack as text, with or without a core file. Nothing reports a crash that
+# leaves only this, so the oldest files can be of an earlier case: the last ones are printed too.
+dumps=$(find $CUBRID/log/coredump -type f -name "*.coredump" -size +1c -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d ' ' -f 2-)
+if [ -n "$dumps" ]; then
+    count=$(echo "$dumps" | wc -l)
+    echo "=================================== CALL STACKS IN $CUBRID/log/coredump ($count, at most the first 2 and the last 2) ==================================="
+    echo "$dumps" | awk -v n=$count 'NR <= 2 || NR > n - 2' | while read -r dump
+    do
+        ls -l "$dump"
+        head -c 16384 "$dump" | tr -d '\000'
+        echo
+    done
 fi
 
 # <db>_latest.err is a link to the newest log
