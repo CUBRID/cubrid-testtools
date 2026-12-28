@@ -60,12 +60,13 @@ function clear_core_analyzer_files {
     rm -rf $CUBRID/*briefstack*
 }
 
-# find_crash_files directory...: the core files; if there are none, the call stacks that crashed processes wrote themselves
-# (CUBRID 11.4 and later). cub_cas and cub_pl never leave a core file, and no process does where the system keeps none.
+# find_crash_files directory...: the core files and the call stacks that crashed processes wrote themselves (CUBRID 11.4 and later).
+# cub_cas and cub_pl never leave a core file, so their call stacks always count; those of the others only if there is no core file.
 function find_crash_files {
     local cores=`find "$@" -name "core*" -type f`
     if [ -n "$cores" ]; then
         echo "$cores"
+        find $CUBRID/log/coredump \( -name "*_cub_cas_*.coredump" -o -name "cub_pl_*.coredump" \) -type f 2>/dev/null
     else
         find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null
     fi

@@ -544,13 +544,16 @@ function clean_fault_injection_cores()
     local ne_fault_injection_cub_server_core_count=0
     local res=0
     local crash_files=`find $CUBRID $RQG_HOME . -name "core.*"`
-    # as find_crash_files of shell_utils.sh
-    [ -n "$crash_files" ] || crash_files=`find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null`
+    # the call stacks that crashed processes wrote themselves (CUBRID 11.4 and later); cub_pl never leaves a core file
+    local call_stacks="*.coredump"
+    [ -z "$crash_files" ] || call_stacks="cub_pl_*.coredump"
+    crash_files="$crash_files `find $CUBRID/log/coredump -name "$call_stacks" -type f 2>/dev/null`"
     for x in $crash_files;do
    	 analyzer.sh $x  > analyzer.log 2>&1
    	 if [ -f analyzer.log ];then
    	     local is_fault_injection=`cat analyzer.log|grep -w "fi_handler_random_exit"|wc -l`
-	     local is_cub_server_process=`cat analyzer.log|grep "PROCESS NAME"|grep "cub_server"|wc -l`
+	     # the other processes are clients that end with the server
+	     local is_cub_server_process=`cat analyzer.log|grep "PROCESS NAME"|grep "cub_server\|cub_pl\|cub_master"|wc -l`
    	     if [ $is_cub_server_process -ne 0 -a $is_fault_injection -eq 0 ];then
 		  let "ne_fault_injection_cub_server_core_count++"
 	     else
