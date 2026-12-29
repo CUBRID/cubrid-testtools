@@ -849,6 +849,8 @@ function do_summary_and_clean()
 
      coreCount=0
      coreProcesses=""
+     endedClients=""
+     callStackFiles="${CTP_HOME}/common/script/call_stack_files.sh"
      resultDirTemp=`cat ${log_filename}|grep "^Result Root Dir"|head -n 1 | tr -d '\r'`
      resultDir=${resultDirTemp#*:}
      resultDir=`echo $resultDir|tr -d '[[:space:]]'`
@@ -886,6 +888,11 @@ function do_summary_and_clean()
              echo "CORE_FILE:$file"
              let "coreCount=coreCount+1"
              coreProcesses="$coreProcesses $(file "$file")"
+             #a server of a debug build ends its clients when it aborts: they are no crashes of their own
+             if file "$file"|grep -q "from 'cub_server";then
+                 serverStack=$("$callStackFiles" of_core "$file" cub_server|head -n 1)
+                 endedClients="$endedClients $("$callStackFiles" ended_clients "${serverStack:-$file}"|tr '\n' ' ')"
+             fi
          fi
      done <<EOF
 $coreFiles
@@ -894,7 +901,9 @@ EOF
      for file in $(find "$CUBRID/log/coredump" -type f -name "*.coredump" 2>/dev/null);
      do
          process=$(sed -n '1s/^process info : \([^ ]*\).*/\1/p' "$file")
-         if [ -z "$process" ] || [[ "$coreProcesses" != *"from '$process"* ]];then
+         if [[ "$endedClients " == *" $file "* ]];then
+             echo "Ended by the crashed server:$file"
+         elif [ -z "$process" ] || [[ "$coreProcesses" != *"from '$process"* ]];then
              echo "CORE_FILE:$file"
              let "coreCount=coreCount+1"
          fi

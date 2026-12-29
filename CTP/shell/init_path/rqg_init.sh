@@ -548,7 +548,15 @@ function clean_fault_injection_cores()
     local call_stacks="*.coredump"
     [ -z "$crash_files" ] || call_stacks="cub_pl_*.coredump"
     crash_files="$crash_files `find $CUBRID/log/coredump -name "$call_stacks" -type f 2>/dev/null`"
+    # a server that is stopped while it writes its call stack leaves an empty file. Its log tells of an injected crash before that
+    local injected=`grep -rah "FAULT INJECTION: RANDOM EXIT" $CUBRID/log/server 2>/dev/null | wc -l`
+    local complete=`grep -la "fault_injection\.c" $CUBRID/log/coredump/cub_server_*.coredump 2>/dev/null | wc -l`
+    let "injected -= complete"
     for x in $crash_files;do
+         if [ ! -s "$x" -a $injected -gt 0 ] && [[ "$x" == */cub_server_*.coredump ]];then
+             let "injected--"
+             continue
+         fi
    	 analyzer.sh $x  > analyzer.log 2>&1
    	 if [ -f analyzer.log ];then
 	     # a call stack file shows the source file of the injected crash, not its function

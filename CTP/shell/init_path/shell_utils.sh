@@ -78,29 +78,70 @@ function remove_crash_files {
     rm -f $CUBRID/log/coredump/*.coredump
 }
 
-# remove_ignored_crashes list: removes the core files on the list and the call stacks of the ignored processes. An ignored server
-# takes the call stacks of its clients with it. cub_pl and cub_master are not its clients: their crash stays unless it is ignored itself.
+# wait_for_call_stacks: a crashing process needs seconds to write its call stack and leaves its core file after that. Waits until the
+# processes that are writing one have ended, for all of them together 30 seconds at most.
+function wait_for_call_stacks {
+    local dir writers="" pid alive n
+    [ -n "`find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null | head -n 1`" ] || return
+    dir=`readlink -f $CUBRID/log/coredump`
+    for n in `seq 30`
+    do
+        writers=`(echo "$writers"; find /proc/[0-9]*/fd -lname "$dir/*.coredump" 2>/dev/null | cut -d/ -f3) | sort -u`
+        alive=""
+        for pid in $writers
+        do
+            # a process that has ended, but was not waited for, has no exe
+            readlink /proc/$pid/exe >/dev/null 2>&1 && alive=1
+        done
+        [ -n "$alive" ] || return
+        sleep 1
+    done
+}
+
+# remove_ignored_crashes list: removes the core files on the list and the call stacks that belong to the ignored crashes: those on the
+# exclusion list themselves, that of the process a core file is of, and those of the clients that an ignored server ended.
+# Any other call stack is a crash of its own and stays.
 function remove_ignored_crashes {
-    local names="" core stack name
-    while read core
+    local ignored="" servers="" free core stack process stacks file place own
+    for file in `find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null`
     do
-        stack=`get_core_analyzer_file $core`
-        if [ "${core%.coredump}" = "$core" ] || grep -qaE -f "$CTP_CORE_EXCLUDE_FILE" $stack; then
-            names="$names `grep "PROCESS NAME" $stack`"
-            rm -rf $core
-        fi
-    done < $1
-    for core in `find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null`
-    do
-        name=`grep "PROCESS NAME" $(get_core_analyzer_file $core) | sed 's/.*\[\(.*\)\].*/\1/'`
-        case "$name" in
-            cub_pl|cub_master) ;;
-            *) name="$name\|cub_server" ;;
-        esac
-        if echo "$names" | grep -q "\[\($name\)\]"; then
-            rm -f $core
+        if grep -qaE -f "$CTP_CORE_EXCLUDE_FILE" `get_core_analyzer_file $file`; then
+            ignored="$ignored $file "
         fi
     done
+    free="$ignored"
+    while read core
+    do
+        [ "${core%.coredump}" = "$core" ] || continue
+        stack=`get_core_analyzer_file $core`
+        process=`grep "PROCESS NAME" $stack | head -n 1 | sed 's/.*\[\(.*\)\].*/\1/'`
+        stacks=`call_stack_files.sh of_core $core $process`
+        own=""
+        for file in $stacks
+        do
+            if [ "${free#* $file }" != "$free" ]; then
+                own=$file
+                free=${free/ $file / }
+                break
+            fi
+        done
+        if [ -z "$own" ]; then
+            # the list can name a function that only the core file shows: then the call stack from the same source file is that of this process
+            for file in $stacks
+            do
+                place=`grep "SUMMARY" $(get_core_analyzer_file $file) | head -n 1 | sed -n 's/.* at \(.*\):[0-9]*\].*/\1/p'`
+                if [ "${ignored#* $file }" = "$ignored" ] && [ -n "$place" ] && grep -qaF "$place" $stack; then
+                    ignored="$ignored $file "
+                    break
+                fi
+            done
+        fi
+        if [ "$process" = "cub_server" -a -z "$stacks" ]; then
+            servers="$servers $core"
+        fi
+    done < $1
+    rm -f `call_stack_files.sh ended_clients $ignored $servers` $ignored
+    grep -v "\.coredump$" $1 | xargs -i rm -rf {}
 }
 
 function do_check_more_errors {
@@ -111,6 +152,7 @@ function do_check_more_errors {
 
     local core_brief_stack_fn=""
     clear_core_analyzer_files
+    wait_for_call_stacks
 
     if [  -f "$CTP_CORE_EXCLUDE_FILE" ]; then
         find_crash_files $init_path $CUBRID $test_case_dir > temp_assert_log
