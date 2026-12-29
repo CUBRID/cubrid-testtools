@@ -523,8 +523,9 @@ public class CommonFileUtile {
     }
 
     /**
-     * The new core files; if there are none, the new call stacks that crashed processes wrote
-     * themselves ($CUBRID/log/coredump/*.coredump, CUBRID 11.4 and later).
+     * The new core files and the new call stacks that crashed processes wrote themselves
+     * ($CUBRID/log/coredump/*.coredump, CUBRID 11.4 and later). Beside a core file only the call
+     * stacks of cub_cas and cub_pl count: these never leave a core file.
      */
     public static List<File> getCoreFiles(String targetDirectory, List<String> existsCoreList) {
         File file = new File(targetDirectory);
@@ -532,7 +533,14 @@ public class CommonFileUtile {
         List<File> callStackList = new ArrayList<File>();
         if (!file.exists()) return list;
         searchCoreFromChildenDirectory(file, list, callStackList, existsCoreList);
-        return list.isEmpty() ? callStackList : list;
+        if (list.isEmpty()) return callStackList;
+        for (File callStack : callStackList) {
+            String fileName = callStack.getName();
+            if (fileName.contains("_cub_cas_") || fileName.startsWith("cub_pl_")) {
+                list.add(callStack);
+            }
+        }
+        return list;
     }
 
     private static void searchCoreFromChildenDirectory(

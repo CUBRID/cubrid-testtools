@@ -549,9 +549,11 @@ function clean_fault_injection_cores()
     [ -z "$crash_files" ] || call_stacks="cub_pl_*.coredump"
     crash_files="$crash_files `find $CUBRID/log/coredump -name "$call_stacks" -type f 2>/dev/null`"
     # a server that is stopped while it writes its call stack leaves an empty file. Its log tells of the injected crash in the seconds
-    # before the time in the file's name. Each entry belongs to one call stack, the complete ones first; the log also keeps the entries
-    # of earlier rounds, whose call stacks are gone
+    # before the time in the file's name. Each entry belongs to one call stack, the complete ones first. The log also keeps the entries of
+    # earlier rounds: those up to the last cleanup do not count, their call stacks are gone
     local entries=`grep -rah -B1 "FAULT INJECTION: RANDOM EXIT" $CUBRID/log/server 2>/dev/null | sed -n 's#^Time: \([0-9]*\)/\([0-9]*\)/\([0-9]*\) \([0-9]*\):\([0-9]*\):\([0-9.]*\) .*#20\3\1\2\4\5\6#p' | sort`
+    local newest_entry=`echo "$entries" | tail -n 1`
+    entries=`echo "$entries" | awk -v last="$last_cleaned_injection" '$0 "" > last ""'`
     local injected_empty="" x at from entry
     for x in `find $CUBRID/log/coredump -name "cub_server_*.coredump" -type f ! -empty -exec grep -la "fault_injection\.c" {} + 2>/dev/null | sort` \
              `find $CUBRID/log/coredump -name "cub_server_*.coredump" -type f -empty 2>/dev/null | sort`;do
@@ -587,6 +589,7 @@ function clean_fault_injection_cores()
     if [ $ne_fault_injection_cub_server_core_count -eq 0 ];then
 	find $CUBRID $RQG_HOME . -name "core.[0-9][0-9]*"|xargs -i rm -rf {}
 	rm -f $CUBRID/log/coredump/*.coredump
+	[ -z "$newest_entry" ] || last_cleaned_injection=$newest_entry
 	res=0
     else
         res=1
