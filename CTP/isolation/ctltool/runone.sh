@@ -404,7 +404,9 @@ do
         run_test_case 2>&1 >> .test.log  
         if grep 'flag: OK' .test.log ;
         then
-                # a case with the right answer can leave a core too
+                # a case with the right answer can leave a core too: Test.java looks for the words "found core file" and
+                # "found fatal error". It also reads what "set -x" shows, so "flag: NOK" must not stand in this pattern
+                grep -E '^flag: N.*found (core file|fatal error)' .test.log
                 sed -n '/^CRASH EVIDENCE BEGIN$/,/^CRASH EVIDENCE END$/p' .test.log
                 break;
         fi

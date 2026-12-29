@@ -25,7 +25,8 @@
 #
 # print_crash.sh [directory...]: what a crash left behind, for the result of the failed case: the stack of every core
 # file in the directories (default: $CUBRID), the fatal errors in the logs, the call stacks that crashed processes wrote
-# themselves, and the end of the error logs of the servers, where a server writes why it gives up. When a stack cannot be read, the reason is printed instead of nothing.
+# themselves, and the end of the error logs of the servers, where a server writes why it gives up. When a stack cannot be
+# read, the reason is printed instead of nothing.
 # Once the stacks have taken MAX_SECS or MAX_CHARS, the remaining cores (the latest ones) are only named.
 
 MAX_SECS=600
@@ -64,8 +65,20 @@ if [ -n "$fatal" ]; then
     echo
 fi
 
-# Since 11.4 a crashing process writes its call stack as text, with or without a core file. The oldest files can be of an
-# earlier case: the last ones are printed too.
+# Since 11.4 a crashing process writes its call stack as text, with or without a core file. The file stays empty until the
+# process has the whole stack. A file with one character is not listed: runone.sh of the isolation test empties the logs of
+# the earlier cases that way.
+empty=$(find $CUBRID/log/coredump -type f -name "*.coredump" -empty -printf '%T@ %p (%TY-%Tm-%Td %TH:%TM)\n' 2>/dev/null | sort -n | cut -d ' ' -f 2-)
+if [ -n "$empty" ]; then
+    echo "=================================== EMPTY CALL STACK FILES IN $CUBRID/log/coredump (`echo "$empty" | wc -l`, at most the last 20) ==================================="
+    echo "$empty" | tail -n 20 | while read -r file
+    do
+        echo "NO STACK OF $file: the process was stopped before it wrote its stack, or it is still busy with it"
+    done
+    echo
+fi
+
+# The oldest files can be of an earlier case: the last ones are printed too.
 dumps=$(find $CUBRID/log/coredump -type f -name "*.coredump" -size +1c -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d ' ' -f 2-)
 if [ -n "$dumps" ]; then
     count=$(echo "$dumps" | wc -l)
