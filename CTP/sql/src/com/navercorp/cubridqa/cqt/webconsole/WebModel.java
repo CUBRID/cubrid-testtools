@@ -248,101 +248,110 @@ public class WebModel {
 
         SummaryModel summary = new SummaryModel(file, false);
         SummaryItem[] itemList = summary.getItemList();
+        ArrayList<SummaryItem> dirItems = new ArrayList<SummaryItem>();
+        ArrayList<SummaryItem> caseItems = new ArrayList<SummaryItem>();
+        for (int i = 0; i < itemList.length; i++) {
+            if (itemList[i].isDir()) {
+                dirItems.add(itemList[i]);
+            } else {
+                caseItems.add(itemList[i]);
+            }
+        }
 
-        SummaryItem item;
         StringBuilder result = new StringBuilder();
-
-        boolean isDir = itemList.length == 0 || itemList[0].isDir();
-
         result.append("<div><h3>Current Directory: " + absDirName + "</h3></div>");
+        boolean showDirTable = !dirItems.isEmpty() || caseItems.isEmpty();
+        if (showDirTable) {
+            appendDirectoryTable(result, absDirName, dirItems);
+        }
+        if (!caseItems.isEmpty()) {
+            if (showDirTable) {
+                result.append("<br>");
+            }
+            appendCaseTable(result, folder, caseItems);
+        }
+        return result.toString();
+    }
+
+    private void appendDirectoryTable(
+            StringBuilder result, String absDirName, ArrayList<SummaryItem> dirItems) {
         result.append("<table border=1 cellspacing=0 width=95%>");
         result.append("<tr>");
-        if (isDir) {
-            result.append("<td>Directory</td>");
-            result.append("<td width=100>Total</td>");
-            result.append("<td width=100>Success</td>");
-            result.append("<td width=100>Failure</td>");
-        } else {
-            result.append("<td>Case</td>");
-            result.append("<td width=100>Succ</td>");
-            result.append("<td width=100>Elapse</td>");
-        }
+        result.append("<td>Directory</td>");
+        result.append("<td width=100>Total</td>");
+        result.append("<td width=100>Success</td>");
+        result.append("<td width=100>Failure</td>");
         result.append("</tr>");
 
-        String subPath;
-        String finalPath;
-        String testRootName;
-        int p1, p2;
-        for (int i = 0; i < itemList.length; i++) {
-            item = itemList[i];
+        String testRootName = getScheduleFolerName(absDirName);
+        for (int i = 0; i < dirItems.size(); i++) {
+            SummaryItem item = dirItems.get(i);
+            int p1 = item.getCat().indexOf(testRootName);
+            String subPath =
+                    p1 == -1 ? item.getCat() : item.getCat().substring(p1 + testRootName.length());
+            String finalPath =
+                    CommonUtils.concatFile(
+                            CommonUtils.concatFile(
+                                    absDirName.substring(0, absDirName.indexOf(testRootName)),
+                                    testRootName),
+                            subPath);
             result.append("<tr>");
-            testRootName = getScheduleFolerName(absDirName);
-            // System.out.println("testRootName:" +testRootName);
-
-            p1 = item.getCat().indexOf(testRootName);
-            if (p1 == -1) {
-                subPath = item.getCat();
-            } else {
-                subPath =
-                        item.getCat()
-                                .substring(
-                                        item.getCat().indexOf(testRootName)
-                                                + testRootName.length());
-            }
-            // System.out.println("subPath:" + subPath);
-
-            if (isDir) {
-                finalPath =
-                        CommonUtils.concatFile(
-                                CommonUtils.concatFile(
-                                        absDirName.substring(0, absDirName.indexOf(testRootName)),
-                                        testRootName),
-                                subPath);
-                result.append("<td><a href='show.jsp?p=" + finalPath + "'>")
-                        .append(subPath)
+            result.append("<td><a href='show.jsp?p=" + finalPath + "'>")
+                    .append(subPath)
+                    .append("</a></td>");
+            result.append("<td>").append(item.getTotal()).append("</td>");
+            result.append("<td>").append(item.getSucc()).append("</td>");
+            if (item.getFail() > 0) {
+                result.append("<td><a href='failure.jsp?p=" + finalPath + "'>")
+                        .append(item.getFail())
                         .append("</a></td>");
-                result.append("<td>").append(item.getTotal()).append("</td>");
-                result.append("<td>").append(item.getSucc()).append("</td>");
-                if (item.getFail() > 0) {
-                    result.append("<td><a href='failure.jsp?p=" + finalPath + "'>")
-                            .append(item.getFail())
-                            .append("</a></td>");
-                } else {
-                    result.append("<td>").append(item.getFail()).append("</td>");
-                }
             } else {
-                if (item.getFlag().equals("ok")) {
-                    // sql is ok
-                    File f = Util.searchFile(SCENARIO_ROOT, item.getCat());
-                    String label;
-                    if (f == null) {
-                        label = item.getCat();
-                    } else {
-                        label = f.getAbsolutePath();
-                    }
-                    result.append("<td><a href='source.jsp?p=" + label + "'>")
-                            .append(label)
-                            .append("</a></td>");
-                } else {
-                    // sql is nok
-                    String fname =
-                            item.getCat()
-                                    .substring(
-                                            CommonUtils.replace(item.getCat(), "\\", "/")
-                                                            .lastIndexOf("/")
-                                                    + 1);
-                    fname = folder + fname;
-                    result.append("<td><a href='compare.jsp?p=" + fname + "'>")
-                            .append(item.getCat())
-                            .append("</a></td>");
-                }
-                result.append("<td>").append(item.getFlag()).append("</td>");
-                result.append("<td>").append(item.getElapse()).append("</td>");
+                result.append("<td>").append(item.getFail()).append("</td>");
             }
+            result.append("</tr>");
         }
-        result.append("</tr>");
         result.append("</table>");
-        return result.toString();
+    }
+
+    private void appendCaseTable(
+            StringBuilder result, String folder, ArrayList<SummaryItem> caseItems) {
+        result.append("<table border=1 cellspacing=0 width=95%>");
+        result.append("<tr>");
+        result.append("<td>Case</td>");
+        result.append("<td width=100>Succ</td>");
+        result.append("<td width=100>Elapse</td>");
+        result.append("</tr>");
+
+        String baseFolder =
+                (folder.endsWith("/") || folder.endsWith(File.separator))
+                        ? folder
+                        : folder + File.separator;
+        for (int i = 0; i < caseItems.size(); i++) {
+            SummaryItem item = caseItems.get(i);
+            String flag = item.getFlag() == null ? "" : item.getFlag();
+            String elapse = item.getElapse() == null ? "" : item.getElapse();
+            result.append("<tr>");
+            if ("ok".equals(flag)) {
+                // sql is ok
+                File f = Util.searchFile(SCENARIO_ROOT, item.getCat());
+                String label = f == null ? item.getCat() : f.getAbsolutePath();
+                result.append("<td><a href='source.jsp?p=" + label + "'>")
+                        .append(label)
+                        .append("</a></td>");
+            } else {
+                // sql is nok
+                String normalizedCat = CommonUtils.replace(item.getCat(), "\\", "/");
+                String fname = normalizedCat.substring(normalizedCat.lastIndexOf("/") + 1);
+                fname = baseFolder + fname;
+                result.append("<td><a href='compare.jsp?p=" + fname + "'>")
+                        .append(item.getCat())
+                        .append("</a></td>");
+            }
+            result.append("<td>").append(flag).append("</td>");
+            result.append("<td>").append(elapse).append("</td>");
+            result.append("</tr>");
+        }
+        result.append("</table>");
     }
 
     public String showSource(String sqlFilename) throws Exception {
