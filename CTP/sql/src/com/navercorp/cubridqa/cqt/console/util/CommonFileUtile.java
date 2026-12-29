@@ -526,8 +526,8 @@ public class CommonFileUtile {
     /**
      * The new core files and the new call stacks that crashed processes wrote themselves
      * ($CUBRID/log/coredump/*.coredump, CUBRID 11.4 and later). Beside a core file only the call
-     * stacks of cub_cas and cub_pl count: these never leave a core file. The clients that a
-     * crashed server ended do not count.
+     * stacks of cub_cas and cub_pl count: these never leave a core file. The clients that a crashed
+     * server ended do not count.
      */
     public static List<File> getCoreFiles(String targetDirectory, List<String> existsCoreList) {
         File file = new File(targetDirectory);
