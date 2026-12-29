@@ -548,13 +548,24 @@ function clean_fault_injection_cores()
     local call_stacks="*.coredump"
     [ -z "$crash_files" ] || call_stacks="cub_pl_*.coredump"
     crash_files="$crash_files `find $CUBRID/log/coredump -name "$call_stacks" -type f 2>/dev/null`"
-    # a server that is stopped while it writes its call stack leaves an empty file. Its log tells of an injected crash before that
-    local injected=`grep -rah "FAULT INJECTION: RANDOM EXIT" $CUBRID/log/server 2>/dev/null | wc -l`
-    local complete=`grep -la "fault_injection\.c" $CUBRID/log/coredump/cub_server_*.coredump 2>/dev/null | wc -l`
-    let "injected -= complete"
+    # a server that is stopped while it writes its call stack leaves an empty file. Its log tells of the injected crash in the seconds
+    # before the time in the file's name. Each entry belongs to one call stack, the complete ones first; the log also keeps the entries
+    # of earlier rounds, whose call stacks are gone
+    local entries=`grep -rah -B1 "FAULT INJECTION: RANDOM EXIT" $CUBRID/log/server 2>/dev/null | sed -n 's#^Time: \([0-9]*\)/\([0-9]*\)/\([0-9]*\) \([0-9]*\):\([0-9]*\):\([0-9.]*\) .*#20\3\1\2\4\5\6#p' | sort`
+    local injected_empty="" x at from entry
+    for x in `find $CUBRID/log/coredump -name "cub_server_*.coredump" -type f ! -empty -exec grep -la "fault_injection\.c" {} + 2>/dev/null | sort` \
+             `find $CUBRID/log/coredump -name "cub_server_*.coredump" -type f -empty 2>/dev/null | sort`;do
+         [[ "$x" =~ _([0-9]{14}\.[0-9]{3})\.coredump$ ]] || continue
+         at=${BASH_REMATCH[1]}
+         from=`date -d "${at:0:8} ${at:8:2}:${at:10:2}:${at:12:2} 30 seconds ago" +%Y%m%d%H%M%S 2>/dev/null`
+         [ -n "$from" ] || continue
+         entry=`echo "$entries" | awk -v from="$from" -v at="$at" '$0 "" >= from "" && $0 "" <= at ""' | tail -n 1`
+         [ -n "$entry" ] || continue
+         entries=`echo "$entries" | awk -v entry="$entry" '$0 "" == entry "" && !done { done = 1; next } { print }'`
+         [ -s "$x" ] || injected_empty="$injected_empty $x "
+    done
     for x in $crash_files;do
-         if [ ! -s "$x" -a $injected -gt 0 ] && [[ "$x" == */cub_server_*.coredump ]];then
-             let "injected--"
+         if [[ "$injected_empty" == *" $x "* ]];then
              continue
          fi
    	 analyzer.sh $x  > analyzer.log 2>&1
