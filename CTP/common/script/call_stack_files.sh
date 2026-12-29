@@ -30,6 +30,8 @@
 #                                                 a process writes its call stack before the system writes its core file
 # call_stack_files.sh ended_clients FILE...       those of the clients that a server ended. FILE: the server's own call stack file, or its
 #                                                 core file if it has none
+# call_stack_files.sh wait                        waits until the processes that are writing one have ended, for all of them together 30 seconds
+#                                                 at most: a crashing process needs seconds for it and leaves its core file after that
 
 dir=$CUBRID/log/coredump
 
@@ -71,7 +73,26 @@ function ended_clients {
     done
 }
 
+function wait_for_writers {
+    local real writers="" pid alive n
+    [ -n "`find "$dir" -name "*.coredump" -type f 2>/dev/null | head -n 1`" ] || return
+    real=`readlink -f "$dir"`
+    for n in `seq 30`
+    do
+        writers=`(echo "$writers"; find /proc/[0-9]*/fd -lname "$real/*.coredump" 2>/dev/null | cut -d/ -f3) | sort -u`
+        alive=""
+        for pid in $writers
+        do
+            # a process that has ended, but was not waited for, has no exe
+            readlink /proc/$pid/exe >/dev/null 2>&1 && alive=1
+        done
+        [ -n "$alive" ] || return
+        sleep 1
+    done
+}
+
 case "$1" in
     of_core|ended_clients) "$@" ;;
+    wait) wait_for_writers ;;
     *) sed -n '/^# call_stack_files.sh of_core/,/^$/p' "$0"; exit 1 ;;
 esac

@@ -185,6 +185,7 @@ function removeCoreAndLog
 
 function checkCoreAndFatalError
 {
+	${ctlpath}/../../common/script/call_stack_files.sh wait 2>/dev/null
 	find $ctlpath $CUBRID $casedir -name "core.*" -type f | grep -v core.log>.isolation_temp_log
 	# without a core file, the call stack that a crashed process wrote itself (CUBRID 11.4 and later) tells of the crash
 	[ -s .isolation_temp_log ] || find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null >.isolation_temp_log

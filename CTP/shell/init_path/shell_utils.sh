@@ -78,26 +78,6 @@ function remove_crash_files {
     rm -f $CUBRID/log/coredump/*.coredump
 }
 
-# wait_for_call_stacks: a crashing process needs seconds to write its call stack and leaves its core file after that. Waits until the
-# processes that are writing one have ended, for all of them together 30 seconds at most.
-function wait_for_call_stacks {
-    local dir writers="" pid alive n
-    [ -n "`find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null | head -n 1`" ] || return
-    dir=`readlink -f $CUBRID/log/coredump`
-    for n in `seq 30`
-    do
-        writers=`(echo "$writers"; find /proc/[0-9]*/fd -lname "$dir/*.coredump" 2>/dev/null | cut -d/ -f3) | sort -u`
-        alive=""
-        for pid in $writers
-        do
-            # a process that has ended, but was not waited for, has no exe
-            readlink /proc/$pid/exe >/dev/null 2>&1 && alive=1
-        done
-        [ -n "$alive" ] || return
-        sleep 1
-    done
-}
-
 # remove_ignored_crashes list: removes the core files on the list and the call stacks that belong to the ignored crashes: those on the
 # exclusion list themselves, that of the process a core file is of, and those of the clients that an ignored server ended.
 # Any other call stack is a crash of its own and stays.
@@ -152,7 +132,7 @@ function do_check_more_errors {
 
     local core_brief_stack_fn=""
     clear_core_analyzer_files
-    wait_for_call_stacks
+    call_stack_files.sh wait
 
     if [  -f "$CTP_CORE_EXCLUDE_FILE" ]; then
         find_crash_files $init_path $CUBRID $test_case_dir > temp_assert_log

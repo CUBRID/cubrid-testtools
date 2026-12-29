@@ -25,6 +25,7 @@
  */
 package com.navercorp.cubridqa.cqt.console.util;
 
+import com.navercorp.cubridqa.common.LocalInvoker;
 import com.navercorp.cubridqa.cqt.model.Resource;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -525,7 +526,8 @@ public class CommonFileUtile {
     /**
      * The new core files and the new call stacks that crashed processes wrote themselves
      * ($CUBRID/log/coredump/*.coredump, CUBRID 11.4 and later). Beside a core file only the call
-     * stacks of cub_cas and cub_pl count: these never leave a core file.
+     * stacks of cub_cas and cub_pl count: these never leave a core file. The clients that a
+     * crashed server ended do not count.
      */
     public static List<File> getCoreFiles(String targetDirectory, List<String> existsCoreList) {
         File file = new File(targetDirectory);
@@ -533,6 +535,12 @@ public class CommonFileUtile {
         List<File> callStackList = new ArrayList<File>();
         if (!file.exists()) return list;
         searchCoreFromChildenDirectory(file, list, callStackList, existsCoreList);
+        if (!callStackList.isEmpty()) {
+            // the processes that are writing theirs, and the core files that follow
+            callStackFiles("wait");
+            searchCoreFromChildenDirectory(file, list, callStackList, existsCoreList);
+            removeEndedClients(callStackList);
+        }
         if (list.isEmpty()) return callStackList;
         for (File callStack : callStackList) {
             String fileName = callStack.getName();
@@ -541,6 +549,32 @@ public class CommonFileUtile {
             }
         }
         return list;
+    }
+
+    private static String callStackFiles(String arguments) {
+        return LocalInvoker.exec(
+                "bash \"$CTP_HOME/common/script/call_stack_files.sh\" " + arguments,
+                LocalInvoker.SHELL_TYPE_LINUX,
+                false);
+    }
+
+    private static void removeEndedClients(List<File> callStackList) {
+        boolean hasClient = false;
+        for (File callStack : callStackList) {
+            hasClient = hasClient || !callStack.getName().startsWith("cub_server_");
+        }
+        if (!hasClient) return;
+        List<String> endedClients = new ArrayList<String>();
+        for (String line :
+                callStackFiles("ended_clients \"$CUBRID\"/log/coredump/cub_server_*.coredump")
+                        .split("\n")) {
+            endedClients.add(new File(line.trim()).getName());
+        }
+        for (File callStack : new ArrayList<File>(callStackList)) {
+            if (endedClients.contains(callStack.getName())) {
+                callStackList.remove(callStack);
+            }
+        }
     }
 
     private static void searchCoreFromChildenDirectory(

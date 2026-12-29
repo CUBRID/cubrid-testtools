@@ -1005,7 +1005,7 @@ public class Test {
                 // later), with or without a core file
                 checkScript =
                         new GeneralScriptInput(
-                                "find $CUBRID -name \"core.*\" -o -name \"*.coredump\" | wc -l");
+                                "call_stack_files.sh wait 2>/dev/null; find $CUBRID -name \"core.*\" -o -name \"*.coredump\" | wc -l");
                 result = ssh.execute(checkScript);
                 mlog.println("Check core on " + hitHost + ":     \t\t\t" + result.trim());
 

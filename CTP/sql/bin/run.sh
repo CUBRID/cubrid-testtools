@@ -880,6 +880,7 @@ function do_summary_and_clean()
      fi
 
      #check core
+     "$callStackFiles" wait
      coreFiles=$(find "$CUBRID" "${CTP_HOME}" -type f -name "core*")
      while read -r file;
      do
