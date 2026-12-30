@@ -35,13 +35,27 @@ import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.reflect.Method;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 import org.junit.runner.JUnitCore;
 import org.junit.runner.Request;
 import org.junit.runner.Result;
+import org.junit.runner.notification.Failure;
 import org.junit.runner.notification.RunListener;
 
 public class JdbcLocalTest {
+
+    private static final Pattern HARNESS_FRAME =
+            Pattern.compile(
+                    "\\s+at (?:[^/(]*/){0,2}(org\\.junit\\.|junit\\.|sun\\.reflect\\.|jdk\\.internal\\.reflect\\.|java\\.lang\\.reflect\\.|"
+                            + "com\\.navercorp\\.cubridqa\\.shell\\.main\\.)");
+    private static final int MAX_NEXT_EXCEPTIONS = 10;
+    private static final int MAX_NEXT_EXCEPTION_CHARS = 1000;
 
     private Context context;
     Log runCaseLog;
@@ -161,7 +175,12 @@ public class JdbcLocalTest {
             succCaseCount++;
         } else {
             isSucc = false;
-            failureMessage += result == null ? "" : result.getFailures().get(0).getMessage();
+            try {
+                failureMessage += result == null ? "" : describe(result.getFailures());
+            } catch (Throwable t) {
+                // an exception of the test case that cannot be printed must not end the run
+                failureMessage += "[the failure cannot be written: " + t.getClass().getName() + "]";
+            }
             failCaseCount++;
         }
 
@@ -195,6 +214,53 @@ public class JdbcLocalTest {
                         false,
                         Constants.SKIP_TYPE_NO,
                         0);
+    }
+
+    /**
+     * Every failure with its exception, message, causes and stack. The frames of JUnit, of the
+     * reflection under it and of this class are the same in every failure and are left out.
+     */
+    static String describe(List<Failure> failures) {
+        StringBuilder text = new StringBuilder();
+        for (Failure failure : failures) {
+            for (String line : failure.getTrace().split("\r?\n")) {
+                if (!HARNESS_FRAME.matcher(line).lookingAt()) {
+                    text.append(line).append(Constants.LINE_SEPARATOR);
+                }
+            }
+            appendNextExceptions(text, failure.getException());
+        }
+        return text.toString();
+    }
+
+    /**
+     * The further exceptions of a failed batch, which a stack trace does not show: one for each
+     * further statement that failed. The chains may refer to themselves or to one of the causes.
+     */
+    private static void appendNextExceptions(StringBuilder text, Throwable failure) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        List<Throwable> causes = new ArrayList<Throwable>();
+        for (Throwable t = failure; t != null && seen.add(t); t = t.getCause()) {
+            causes.add(t);
+        }
+
+        int count = 0;
+        for (Throwable cause : causes) {
+            if (!(cause instanceof SQLException)) continue;
+
+            SQLException next = ((SQLException) cause).getNextException();
+            for (; next != null && seen.add(next); next = next.getNextException()) {
+                if (++count > MAX_NEXT_EXCEPTIONS) {
+                    text.append("... more next exceptions").append(Constants.LINE_SEPARATOR);
+                    return;
+                }
+                String line = "Next exception: " + next;
+                if (line.length() > MAX_NEXT_EXCEPTION_CHARS) {
+                    line = line.substring(0, MAX_NEXT_EXCEPTION_CHARS) + "...";
+                }
+                text.append(line).append(Constants.LINE_SEPARATOR);
+            }
+        }
     }
 
     private String convertCaseName(String caseFullName) {
