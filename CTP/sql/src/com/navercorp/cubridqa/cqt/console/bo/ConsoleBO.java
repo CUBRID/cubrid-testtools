@@ -54,13 +54,16 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.RandomAccessFile;
 import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.text.NumberFormat;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
@@ -68,6 +71,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ConsoleBO extends Executor {
+    private static final int SERVER_LOG_MAX_BYTES = 16384;
+    private static final long SERVER_LOG_MAX_AGE_MS = 600 * 1000L;
     private ProcessMonitor processMonitor = new ProcessMonitor();
     private boolean useMonitor;
     private boolean saveEveryone = true;
@@ -698,6 +703,7 @@ public class ConsoleBO extends Executor {
         String coreFile = caseResultDir + File.separator + caseResult.getCaseName() + ".err";
         StringBuffer headerText = new StringBuffer();
         StringBuffer bodyText = new StringBuffer();
+        StringBuffer logText = new StringBuffer();
         int coreFileListSize = coreFileList == null ? 0 : coreFileList.size();
         String rootCoreBackupDir = EnvGetter.getenv("CORE_BACKUP_DIR");
         if (coreFileListSize != 0) {
@@ -716,9 +722,20 @@ public class ConsoleBO extends Executor {
         for (int i = 0; i < coreFileList.size(); i++) {
             File coreFileName = coreFileList.get(i);
             try {
-                String[] callStackInfo = AnalyzerMain.fetchCoreFullStack(coreFileName);
+                String[] callStackInfo = null;
                 String coreName = coreFileName.getName();
-                if (callStackInfo != null && callStackInfo.length > 1) {
+                String reason = "the analyzer found none";
+                try {
+                    callStackInfo = AnalyzerMain.fetchCoreFullStack(coreFileName);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    reason = e.toString();
+                }
+                logText.append(getServerLogEnd(coreFileName, logText));
+                if (callStackInfo != null
+                        && callStackInfo.length > 2
+                        && callStackInfo[1] != null
+                        && callStackInfo[1].indexOf("#") != -1) {
                     headerText.append(
                             coreName
                                     + " ["
@@ -734,13 +751,94 @@ public class ConsoleBO extends Executor {
                                     + System.getProperty("line.separator"));
                     bodyText.append("");
                     bodyText.append(callStackInfo[1]);
+                } else {
+                    // a core without a stack is still a crash: say so, and why
+                    String line = System.getProperty("line.separator");
+                    String process =
+                            callStackInfo != null
+                                            && callStackInfo.length > 2
+                                            && callStackInfo[2] != null
+                                    ? callStackInfo[2]
+                                    : "unknown";
+                    headerText.append(coreName + " [" + process + "] No stack: " + reason + line);
+                    bodyText.append(
+                            line + "==================" + coreName + "==================" + line);
+                    bodyText.append(
+                            "No stack: "
+                                    + reason
+                                    + " ("
+                                    + coreFileName.length()
+                                    + " bytes)"
+                                    + line);
                 }
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }
 
-        CommonFileUtile.writeFile(headerText.toString() + bodyText.toString(), coreFile);
+        // The logs stand before the stacks: QAHome takes everything behind the title of a core for
+        // its stack
+        CommonFileUtile.writeFile(
+                headerText.toString() + logText.toString() + bodyText.toString(), coreFile);
+    }
+
+    /**
+     * The end of the error log of the server that left the core: the last one written until the
+     * core was complete. This runs after the last case, so the newest log belongs to a server that
+     * was started later. The two times show whether it can be the log of that server: one that was
+     * started again within the minute writes into the same file. Empty when the log is already in
+     * logText, because several cores of one server share its log.
+     */
+    private static String getServerLogEnd(File coreFile, StringBuffer logText) {
+        File[] logs = new File(CubridUtil.getCubridPath() + "/log/server").listFiles();
+        File log = null;
+        for (int i = 0; logs != null && i < logs.length; i++) {
+            // <db>_latest.err is a link to one of the logs
+            if (logs[i].getName().endsWith(".err")
+                    && !logs[i].getName().endsWith("_latest.err")
+                    && logs[i].length() > 0
+                    && logs[i].lastModified() <= coreFile.lastModified() + 1000
+                    && (log == null || logs[i].lastModified() > log.lastModified())) {
+                log = logs[i];
+            }
+        }
+        if (log == null || coreFile.lastModified() - log.lastModified() > SERVER_LOG_MAX_AGE_MS) {
+            return "";
+        }
+        String title = "END OF THE SERVER LOG " + log.getName();
+        if (logText.indexOf(title) != -1) {
+            return "";
+        }
+        SimpleDateFormat time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        RandomAccessFile in = null;
+        try {
+            in = new RandomAccessFile(log, "r");
+            long from = Math.max(0, in.length() - SERVER_LOG_MAX_BYTES);
+            byte[] end = new byte[(int) (in.length() - from)];
+            in.seek(from);
+            in.readFully(end);
+            String line = System.getProperty("line.separator");
+            return line
+                    + title
+                    + " (last written "
+                    + time.format(new Date(log.lastModified()))
+                    + ", "
+                    + coreFile.getName()
+                    + " "
+                    + time.format(new Date(coreFile.lastModified()))
+                    + ")"
+                    + line
+                    + new String(end, "UTF-8").replace("\0", "")
+                    + line;
+        } catch (IOException e) {
+            e.printStackTrace();
+            return "";
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (IOException e) {
+            }
+        }
     }
 
     /**

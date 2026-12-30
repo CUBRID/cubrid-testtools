@@ -1009,10 +1009,7 @@ public class Test {
                     cat = "CORE";
                     error = "FOUND CORE FILE on host " + ssh.getUser() + "@" + hitHost;
 
-                    checkScript =
-                            new GeneralScriptInput(
-                                    "find $CUBRID -name \"core.*\" -exec analyzer.sh {} \\;");
-                    coreStack = ssh.execute(checkScript);
+                    coreStack = getCrashEvidence(ssh);
                 }
 
                 checkScript =
@@ -1023,6 +1020,7 @@ public class Test {
                     if (cat == null) {
                         cat = "FATAL";
                         error = "FOUND FATAL ERROR on host " + ssh.getUser() + "@" + hitHost;
+                        coreStack = getCrashEvidence(ssh);
                     } else {
                         error =
                                 error
@@ -1080,17 +1078,33 @@ public class Test {
                     }
                 }
                 error = error + " (" + Constants.DIR_ERROR_BACKUP + "/" + resultId + ".tar.gz)";
-                mlog.println(error);
+            }
+            mlog.println(error);
 
-                this.userInfo.append(error).append(Constants.LINE_SEPARATOR);
-                if (coreStack != null && coreStack.trim().equals("") == false) {
-                    this.userInfo.append(coreStack).append(Constants.LINE_SEPARATOR);
-                }
+            this.userInfo.append(error).append(Constants.LINE_SEPARATOR);
+            if (coreStack != null && coreStack.trim().equals("") == false) {
+                this.userInfo.append(coreStack).append(Constants.LINE_SEPARATOR);
             }
 
             failures.add("[NOK] " + error);
         }
         return failures;
+    }
+
+    private static String getCrashEvidence(SSHConnect ssh) {
+        // a node whose CTP could not be updated may not have print_crash.sh
+        GeneralScriptInput script =
+                new GeneralScriptInput("if which print_crash.sh >/dev/null 2>&1; then");
+        script.addCommand("  print_crash.sh $CUBRID 2>&1");
+        script.addCommand("else");
+        script.addCommand("  find $CUBRID -name \"core.*\" -exec analyzer.sh {} \\; 2>&1");
+        script.addCommand("fi");
+        try {
+            return ssh.execute(script);
+        } catch (Exception e) {
+            // the core or the fatal error is reported all the same
+            return "FAIL TO GET THE STACK AND THE LOGS: " + e;
+        }
     }
 
     private static GeneralScriptInput getBackupScripts(String resultId, String testCase) {

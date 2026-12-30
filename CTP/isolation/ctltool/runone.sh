@@ -193,6 +193,10 @@ function checkCoreAndFatalError
         then
             version=`cubrid_rel|grep CUBRID|sed 's/).*$//g'|sed 's/^.*(//g'`
             errorfile="error_${version}_"`date "+%Y%m%d%H%M%S"`
+            # for the result of the case (Test.java reads what stands between the two lines)
+            echo "CRASH EVIDENCE BEGIN"
+            ${ctlpath}/../../common/script/print_crash.sh $ctlpath $CUBRID $casedir 2>&1
+            echo "CRASH EVIDENCE END"
             backup_dir=~/error_backup/${errorfile}
             mkdir -p $backup_dir
             while read line 
@@ -400,6 +404,10 @@ do
         run_test_case 2>&1 >> .test.log  
         if grep 'flag: OK' .test.log ;
         then
+                # a case with the right answer can leave a core too: Test.java looks for the words "found core file" and
+                # "found fatal error". It also reads what "set -x" shows, so "flag: NOK" must not stand in this pattern
+                grep -E '^flag: N.*found (core file|fatal error)' .test.log
+                sed -n '/^CRASH EVIDENCE BEGIN$/,/^CRASH EVIDENCE END$/p' .test.log
                 break;
         fi
         cat .test.log
