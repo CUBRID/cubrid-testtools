@@ -34,6 +34,7 @@ import com.navercorp.cubridqa.shell.common.SSHConnect;
 import com.navercorp.cubridqa.shell.common.SSHTimeoutException;
 import com.navercorp.cubridqa.shell.common.ShellScriptInput;
 import com.navercorp.cubridqa.shell.dispatch.Dispatch;
+import com.navercorp.cubridqa.shell.result.FeedbackDB;
 import java.util.ArrayList;
 import java.util.Date;
 
@@ -224,6 +225,7 @@ public class Test {
                                         "============================= CONSOLE OUTPUT =============================")
                                 .append(Constants.LINE_SEPARATOR);
                         resultCont.append(consoleOutput);
+                        resultCont.append(getEngineLogs(resultCont.length()));
                     }
 
                     String resultContString = resultCont.toString();
@@ -812,6 +814,65 @@ public class Test {
                 }
             }
         }
+    }
+
+    /**
+     * The logs of server and brokers of a failed case, before the next case empties them; of an HA
+     * case those of every host. With connections of its own: the one of the case may be hung.
+     *
+     * <p>The logs take what the result has left of FeedbackDB.MAX_CONTENT_SIZE. When it is long
+     * already they take ENGINE_LOG_SIZE, which FeedbackDB keeps in addition. A host whose logs
+     * cannot be read gets the reason instead.
+     */
+    private String getEngineLogs(int resultLength) {
+        if (context.isWindows) {
+            return "";
+        }
+        ArrayList<String> hosts = new ArrayList<String>();
+        hosts.add(null);
+        hosts.addAll(context.getRelatedHosts(currEnvId));
+        int room =
+                Math.max(FeedbackDB.ENGINE_LOG_SIZE, FeedbackDB.MAX_CONTENT_SIZE - resultLength)
+                        / hosts.size();
+
+        StringBuffer logs = new StringBuffer();
+        for (String h : hosts) {
+            String title =
+                    Constants.LINE_SEPARATOR
+                            + "============================= ENGINE LOGS"
+                            + (h == null ? "" : " OF " + h)
+                            + " ============================="
+                            + Constants.LINE_SEPARATOR;
+            int size = room - title.length() - Constants.LINE_SEPARATOR.length();
+            String text;
+            SSHConnect ssh1 = null;
+            try {
+                ssh1 =
+                        h == null
+                                ? ShellHelper.createTestNodeConnect(context, currEnvId)
+                                : ShellHelper.createTestNodeConnect(context, currEnvId, h);
+                ShellHelper.applySecondaryReadTimeout(ssh1);
+                ShellScriptInput script = new ShellScriptInput();
+                script.addCommand(
+                        "{ source $init_path/shell_utils.sh && print_engine_logs "
+                                + size
+                                + "; } 2>&1");
+                text = ssh1.execute(script);
+                if (text.length() == 0) {
+                    // the script always prints something
+                    throw new Exception("the connection ended before they were read");
+                }
+            } catch (Exception e) {
+                text = "[ERROR] fail to read the engine logs: " + e.getMessage();
+                workerLog.println(text);
+            } finally {
+                if (ssh1 != null) {
+                    ssh1.close();
+                }
+            }
+            logs.append(title).append(text).append(Constants.LINE_SEPARATOR);
+        }
+        return logs.toString();
     }
 
     public String doSaveNormalErrorLog() throws JSchException {

@@ -233,3 +233,56 @@ function do_save_snapshot_by_type {
     host_ip=`hostname -i`
     echo " : NOK found ${kind} error on host $host_ip (${backup_dir})" >> ${result_file_full_name}
 }
+
+# print_engine_logs [bytes]: the logs of server, broker and utilities as a failed case left them, for its result; the newest first.
+# $CUBRID/log is emptied before every case. Of a long file both ends are printed; all in all never more bytes than given.
+# Every file may take a third (at most 24K); what is left then goes to the files that need more, in their order.
+function print_engine_logs {
+    local total=${1:-32768} left each part f size title more last="" n=0 i
+    local files sizes parts
+    left=$((total - 100))    # the rest is for the last line
+    each=$((total / 3)); [ $each -le 24576 ] || each=24576
+    cd "$CUBRID/log" 2>&1 || return 0
+    # core files and call stacks are left out, but not the logs of a database or broker whose name begins with "core"
+    { ls -t server/*.err; ls -t broker/error_log/*; ls *.log *.err; find . -type f | sed 's#^\./##' | sort; } 2>/dev/null |
+    LC_ALL=C awk '/^coredump\// || /\.tar/ || (/(^|\/)core[^\/]*$/ && !/\.(err|log)$/) { next } !seen[$0]++' |
+    {
+        LC_ALL=C    # ${#title} counts bytes
+        while IFS= read -r f
+        do
+            # <db>_latest.err is a link to a log that is in the list itself
+            [ ! -L "$f" ] || continue
+            { size=`wc -c < "$f"`; } 2>/dev/null
+            [ "${size:-0}" -gt 0 ] || continue
+            title="----- log/$f ($size bytes)"
+            part=$((left - ${#title} - 50))    # 50: line ends and the line "left out"
+            if [ $part -lt 200 ]; then
+                last="... no room for the other logs, up to $((1 + `wc -l`)) files ..."
+                break
+            fi
+            [ $part -le $each ] || part=$each
+            [ $part -le $size ] || part=$size
+            files[n]=$f; sizes[n]=$size; parts[n]=$part
+            n=$((n + 1))
+            left=$((left - ${#title} - 50 - part))
+        done
+        for ((i = 0; i < n; i++))
+        do
+            f=${files[i]}; size=${sizes[i]}; part=${parts[i]}
+            more=$((size - part)); [ $more -le $left ] || more=$left
+            part=$((part + more)); left=$((left - more))
+            echo "----- log/$f ($size bytes)"
+            if [ $size -le $part ]; then
+                head -c $size "$f"
+            else
+                head -c $((part / 4)) "$f"
+                echo
+                echo "... $((size - part)) bytes left out ..."
+                tail -c $((part - part / 4)) "$f"
+            fi
+            echo
+        done
+        [ $n -gt 0 ] || [ -n "$last" ] || last="no readable logs in $CUBRID/log"
+        [ -z "$last" ] || echo "$last"
+    } | tr -d '\000'
+}
