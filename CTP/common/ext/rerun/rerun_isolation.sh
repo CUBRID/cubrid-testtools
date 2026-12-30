@@ -249,7 +249,7 @@ function rerun_isolation_case_log() {
     local sce=$2 fpath id t dir n d=${CTP_HOME}/result/isolation/current_runtime_logs
     fpath=$(awk -F'\t' -v k="$3" '$1 == k { f = $2 } END { print f }' "$RERUN_ISO_FILES")
     if [ -n "$fpath" ]; then
-        rerun_extract_block "$d/feedback.log" " $fpath " '^[[](OK|NOK)[]] |^[[]TEST STOP[]]|^=============' |
+        rerun_extract_block "$d/feedback.log" " $fpath " '^[[](OK|NOK)[]] |^[[]TEST STOP[]]|^============= PRINT SUMMARY' |
             rerun_case_log_section "feedback.log (NOK items and diff answer | result)"
         for t in "$d"/test_*.log; do
             [ -f "$t" ] || continue

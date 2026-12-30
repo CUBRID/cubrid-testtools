@@ -174,6 +174,11 @@ public class Test {
         System.out.println("[ENV STOP] " + currEnvId);
     }
 
+    private static String title(String name) {
+        String line = "===================================================================";
+        return line + " " + name + " " + line;
+    }
+
     private String showDifferenceBetweenAnswerAndResult(String testCaseFullName) {
         testCaseFullName = CommonUtils.replace(testCaseFullName, "\\", "/");
         int p = testCaseFullName.lastIndexOf("/");
@@ -189,6 +194,31 @@ public class Test {
         script.addCommand("touch " + resultFilename);
         script.addCommand("mkdir -p " + d + "/result/");
         script.addCommand("diff -a -y -W 185 " + answerFilename + " " + resultFilename);
+        // the columns above cut a line at about 90 characters, and the transcript is nowhere else
+        script.addCommand("cd " + d);
+        script.addCommand(
+                "ends() { [ -f $1 ] || return 0; if [ $(wc -c < $1) -le $2 ]; then cat $1;"
+                        + " else head -c $(($2 / 2)) $1; echo; echo '... middle left out ...';"
+                        + " tail -c $(($2 / 2)) $1; fi; }");
+        script.addCommand("echo; echo '" + title("F U L L   L I N E S") + "'");
+        // each answer has room of its own, so that the line which names it is never cut out
+        script.addCommand("set -- answer/" + n + ".answer*");
+        script.addCommand("size=$((65536 / $#))");
+        script.addCommand(
+                "for a in $*; do diff -a -u $a result/"
+                        + n
+                        + ".log > result/"
+                        + n
+                        + ".diff 2>&1; ends result/"
+                        + n
+                        + ".diff $size; done");
+        script.addCommand("echo; echo '" + title("T R A N S C R I P T") + "'");
+        // each try has room of its own, so that none of them is cut out as "the middle"
+        script.addCommand("set -- result/" + n + ".transcript.*");
+        script.addCommand("size=$((163840 / $#)); [ $size -le 65536 ] || size=65536");
+        script.addCommand(
+                "for t in $*; do [ -f $t ] || continue; echo \"##### retry count: ${t##*.}\";"
+                        + " ends $t $size; echo; done 2>&1");
         try {
             result = ssh.execute(script);
         } catch (Exception e) {

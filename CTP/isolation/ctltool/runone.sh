@@ -47,6 +47,7 @@ function write_nok()
 
 function format_ctl_result()
 {
+    local i    # the main loop counts the tries with an i of its own
     if [ -n "$1" ];then
         sed -i '/Success to commit the transaction/d' $1
         sed -i '/Success to rollback the transaction/d' $1
@@ -278,6 +279,9 @@ function run_test_case
 	if [ -f $casedir/result/${casename}.result ]
 	then
 	   cp $casedir/result/${casename}.result $casedir/result/${casename}.log
+	   # write_nok replaces .result by its verdict, and .log loses the lines a verdict must not depend on
+	   # one file for each try: a retry must not replace the output of a try that crashed
+	   cp $casedir/result/${casename}.result $casedir/result/${casename}.transcript.$i
 	   format_ctl_result $casedir/result/${casename}.log
 		if [ ${client} = "qaoracle" ]; then
 		format_ctl_result_oracle $casedir/result/${casename}.log
@@ -392,6 +396,7 @@ function run_test_case
 }
 
 # main (with retry)
+rm -f $casedir/result/${casename}.transcript.*
 i=0
 while ((i < $retry))
 do
