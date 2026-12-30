@@ -3306,7 +3306,8 @@ extract_log (void)
   start_time = time (NULL);
 
   error_code = cubrid_log_find_lsa (&start_time, &extract_lsa);
-  if (error_code != CUBRID_LOG_SUCCESS)
+  /* the start position is adjusted when the log has nothing at or after start_time yet */
+  if (error_code != CUBRID_LOG_SUCCESS && error_code != CUBRID_LOG_SUCCESS_WITH_ADJUSTED_LSA)
     {
       PRINT_ERRMSG_GOTO_ERR (error_code);
     }
