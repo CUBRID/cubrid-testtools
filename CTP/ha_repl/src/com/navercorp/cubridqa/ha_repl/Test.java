@@ -511,7 +511,7 @@ public class Test {
             try {
                 checkScript =
                         new GeneralScriptInput(
-                                "if [ -d \"${CUBRID}\" ];then find ${CUBRID} -name \"core.*\" -exec rm -rf {} \\; ;fi");
+                                "if [ -d \"${CUBRID}\" ];then find ${CUBRID} \\( -name \"core.*\" -o -name \"*.coredump\" \\) -exec rm -rf {} \\; ;fi");
                 ssh.execute(checkScript);
                 mlog.println("clean core files: " + ssh.toString());
             } catch (Exception e) {
@@ -1001,7 +1001,11 @@ public class Test {
             coreStack = null;
             hitHost = ssh.getHost().trim();
             try {
-                checkScript = new GeneralScriptInput("find $CUBRID -name \"core.*\" | wc -l");
+                // *.coredump: the call stack that a crashed process wrote itself (CUBRID 11.4 and
+                // later), with or without a core file
+                checkScript =
+                        new GeneralScriptInput(
+                                "call_stack_files.sh wait 2>/dev/null; find $CUBRID -name \"core.*\" -o -name \"*.coredump\" | wc -l");
                 result = ssh.execute(checkScript);
                 mlog.println("Check core on " + hitHost + ":     \t\t\t" + result.trim());
 

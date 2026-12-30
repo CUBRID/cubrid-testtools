@@ -198,7 +198,7 @@ function uniteName()
 function clean_log_cores()
 {
      rm -rf "$CUBRID/logs/*" 2>&1 > /dev/null
-     find "$CUBRID" "${CTP_HOME}" -type f -name "core*"|xargs -i rm {}
+     find "$CUBRID" "${CTP_HOME}" -type f \( -name "core*" -o -name "*.coredump" \)|xargs -i rm {}
 }
 
 function do_clean()
@@ -848,6 +848,9 @@ function do_summary_and_clean()
      [ "$sql_interactive" == "yes" ] && return
 
      coreCount=0
+     coreProcesses=""
+     endedClients=""
+     callStackFiles="${CTP_HOME}/common/script/call_stack_files.sh"
      resultDirTemp=`cat ${log_filename}|grep "^Result Root Dir"|head -n 1 | tr -d '\r'`
      resultDir=${resultDirTemp#*:}
      resultDir=`echo $resultDir|tr -d '[[:space:]]'`
@@ -877,6 +880,7 @@ function do_summary_and_clean()
      fi
 
      #check core
+     "$callStackFiles" wait
      coreFiles=$(find "$CUBRID" "${CTP_HOME}" -type f -name "core*")
      while read -r file;
      do
@@ -884,10 +888,27 @@ function do_summary_and_clean()
          if [ $isCore -ne 0 ];then
              echo "CORE_FILE:$file"
              let "coreCount=coreCount+1"
+             coreProcesses="$coreProcesses $(file "$file")"
+             #a server of a debug build ends its clients when it aborts: they are no crashes of their own
+             if file "$file"|grep -q "from 'cub_server";then
+                 serverStack=$("$callStackFiles" of_core "$file" cub_server|head -n 1)
+                 endedClients="$endedClients $("$callStackFiles" ended_clients "${serverStack:-$file}"|tr '\n' ' ')"
+             fi
          fi
      done <<EOF
 $coreFiles
 EOF
+     #the call stacks that crashed processes wrote themselves (CUBRID 11.4 and later), only of processes without a core file above
+     for file in $(find "$CUBRID/log/coredump" -type f -name "*.coredump" 2>/dev/null);
+     do
+         process=$(sed -n '1s/^process info : \([^ ]*\).*/\1/p' "$file")
+         if [[ "$endedClients " == *" $file "* ]];then
+             echo "Ended by the crashed server:$file"
+         elif [ -z "$process" ] || [[ "$coreProcesses" != *"from '$process"* ]];then
+             echo "CORE_FILE:$file"
+             let "coreCount=coreCount+1"
+         fi
+     done
      
      #print core flag
      if [ $coreCount -ne 0 ];then

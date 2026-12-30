@@ -60,6 +60,70 @@ function clear_core_analyzer_files {
     rm -rf $CUBRID/*briefstack*
 }
 
+# find_crash_files directory...: the core files and the call stacks that crashed processes wrote themselves (CUBRID 11.4 and later).
+# cub_cas and cub_pl never leave a core file, so their call stacks always count; those of the others only if there is no core file.
+function find_crash_files {
+    local cores=`find "$@" -name "core*" -type f`
+    if [ -n "$cores" ]; then
+        echo "$cores"
+        find $CUBRID/log/coredump \( -name "*_cub_cas_*.coredump" -o -name "cub_pl_*.coredump" \) -type f 2>/dev/null
+    else
+        find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null
+    fi
+}
+
+# remove_crash_files list: a crash with a core file has its call stack too, so the call stacks always go with it
+function remove_crash_files {
+    cat $1 | xargs -i rm -rf {}
+    rm -f $CUBRID/log/coredump/*.coredump
+}
+
+# remove_ignored_crashes list: removes the core files on the list and the call stacks that belong to the ignored crashes: those on the
+# exclusion list themselves, that of the process a core file is of, and those of the clients that an ignored server ended.
+# Any other call stack is a crash of its own and stays.
+function remove_ignored_crashes {
+    local ignored="" servers="" free core stack process stacks file place own
+    for file in `find $CUBRID/log/coredump -name "*.coredump" -type f 2>/dev/null`
+    do
+        if grep -qaE -f "$CTP_CORE_EXCLUDE_FILE" `get_core_analyzer_file $file`; then
+            ignored="$ignored $file "
+        fi
+    done
+    free="$ignored"
+    while read core
+    do
+        [ "${core%.coredump}" = "$core" ] || continue
+        stack=`get_core_analyzer_file $core`
+        process=`grep "PROCESS NAME" $stack | head -n 1 | sed 's/.*\[\(.*\)\].*/\1/'`
+        stacks=`call_stack_files.sh of_core $core $process`
+        own=""
+        for file in $stacks
+        do
+            if [ "${free#* $file }" != "$free" ]; then
+                own=$file
+                free=${free/ $file / }
+                break
+            fi
+        done
+        if [ -z "$own" ]; then
+            # the list can name a function that only the core file shows: then the call stack from the same source file is that of this process
+            for file in $stacks
+            do
+                place=`grep "SUMMARY" $(get_core_analyzer_file $file) | head -n 1 | sed -n 's/.* at \(.*\):[0-9]*\].*/\1/p'`
+                if [ "${ignored#* $file }" = "$ignored" ] && [ -n "$place" ] && grep -qaF "$place" $stack; then
+                    ignored="$ignored $file "
+                    break
+                fi
+            done
+        fi
+        if [ "$process" = "cub_server" -a -z "$stacks" ]; then
+            servers="$servers $core"
+        fi
+    done < $1
+    rm -f `call_stack_files.sh ended_clients $ignored $servers` $ignored
+    grep -v "\.coredump$" $1 | xargs -i rm -rf {}
+}
+
 function do_check_more_errors {
     test_case_dir=$1
     test_case_dir=${test_case_dir%/cases*}
@@ -68,9 +132,10 @@ function do_check_more_errors {
 
     local core_brief_stack_fn=""
     clear_core_analyzer_files
+    call_stack_files.sh wait
 
     if [  -f "$CTP_CORE_EXCLUDE_FILE" ]; then
-        find $init_path $CUBRID $test_case_dir -name "core*" -type f > temp_assert_log
+        find_crash_files $init_path $CUBRID $test_case_dir > temp_assert_log
         local hit_all_cnt=0
         local hit_server_cnt=0
         local all_core_cnt=0
@@ -99,15 +164,12 @@ function do_check_more_errors {
         done < temp_assert_log
 
         if [ $hit_all_cnt -eq $all_core_cnt ] || [ $all_server_core_cnt -gt 0 -a $all_server_core_cnt -eq $hit_server_cnt ]; then
-            while read core
-            do
-                rm -rf $core
-            done < temp_assert_log
+            remove_ignored_crashes temp_assert_log
         fi
     fi
 
 
-    find $init_path $CUBRID $test_case_dir -name "core*" -type f>temp_log
+    find_crash_files $init_path $CUBRID $test_case_dir > temp_log
     core_dump_cnt=`cat temp_log|wc -l`
     fatal_err_cnt=`grep -r -n "FATAL ERROR" $CUBRID/log/* | wc -l`
     old_fatal_err_cnt=0
@@ -186,7 +248,7 @@ function do_check_more_errors {
         rm -rf AUTO_${cub_build_id}_${current_datetime}
         cd -
 
-        cat temp_log | xargs -i rm -rf {}
+        remove_crash_files temp_log
         echo $fatal_err_cnt>$CUBRID/log/qa_fatal_error_count.log
     fi
     rm temp_log -f >/dev/null 2>&1
