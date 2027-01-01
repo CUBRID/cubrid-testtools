@@ -199,17 +199,36 @@ public class SSHConnect {
             return extractOutput(raw);
         }
 
-        if (session == null || !session.isConnected()) reconnect();
+        ChannelExec exec;
+        InputStream in;
+        boolean retried = false;
+        while (true) {
+            if (session == null || !session.isConnected()) reconnect();
 
-        ChannelExec exec = (ChannelExec) session.openChannel("exec");
-
-        InputStream in = exec.getInputStream();
+            try {
+                exec = (ChannelExec) session.openChannel("exec");
+                in = exec.getInputStream();
+                exec.setCommand(scripts);
+                exec.connect();
+                break;
+            } catch (JSchException e) {
+                if (retried || !isCommandNotSent(e)) {
+                    throw e;
+                }
+                retried = true;
+                System.out.println(
+                        "[RETRY] "
+                                + new java.util.Date()
+                                + " SSH "
+                                + toString()
+                                + ": "
+                                + e.getMessage()
+                                + " The command was not sent. Try once more.");
+            }
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         byte[] b = new byte[1024];
-
-        exec.setCommand(scripts);
-        exec.connect();
 
         /*
          * A hung test case never prints ALL_COMPLETED and may keep the channel's
@@ -314,6 +333,15 @@ public class SSHConnect {
             } catch (Exception e) {
             }
         }
+    }
+
+    /*
+     * JSch throws these two while it opens the channel, before it sends the command: a host that does not answer for
+     * 20 seconds, or a lost session. Only then the command can be sent again without the risk to run it twice.
+     */
+    private static boolean isCommandNotSent(JSchException e) {
+        return "channel is not opened.".equals(e.getMessage())
+                || "session is down".equals(e.getMessage());
     }
 
     private static String extractOutput(String raw) {

@@ -59,6 +59,8 @@ public class Test {
     Log finishedLog;
     boolean hasCore = false;
     StringBuffer userInfo = null;
+    // why the driver closed the connection to the master, until a new one is opened
+    String lostReason = null;
 
     volatile boolean testCompleted;
     boolean caseRunning = false;
@@ -547,6 +549,7 @@ public class Test {
         long startTime = System.currentTimeMillis();
 
         clearDatabaseLog();
+        this.lostReason = null;
         this.hostManager.resetJdbcConns();
 
         TestReader tr = null;
@@ -1250,21 +1253,68 @@ public class Test {
         return result;
     }
 
-    private String executeSQL(String sql, Connection conn) {
+    /*
+     * The master connection is gone when it could not be opened at the start of the test case, or when the driver
+     * closed it because a statement got no answer. Without a new one, every other statement of the test case fails.
+     */
+    private Statement createStatementOnMaster() {
+        Connection conn = hostManager.getMasterJdbcConn();
+        String reason;
+        try {
+            if (conn != null) {
+                return conn.createStatement();
+            }
+            reason = hostManager.getJdbcError();
+        } catch (Exception e) {
+            reason = e.toString();
+        }
+        if (caseTimedOut) {
+            return null; // the processes of the database were stopped on purpose
+        }
+
+        String before = hostManager.getJdbcError();
+        conn = hostManager.reopenMasterJdbcConn();
+        if (conn == null) {
+            String error = hostManager.getJdbcError();
+            if (error != null && !error.equals(before)) {
+                mlog.println("fail to open the connection again: " + error);
+            }
+            return null;
+        }
+        String info =
+                "[RETRY] "
+                        + new java.util.Date()
+                        + " JDBC "
+                        + hostManager.getHost("master")
+                        + ": opened the connection again. Lost because of: "
+                        + (lostReason != null ? lostReason : reason);
+        mlog.println(info);
+        System.out.println(info);
+        lostReason = null;
+        try {
+            return conn.createStatement();
+        } catch (Exception e) {
+            mlog.println("fail to use the new connection: " + e);
+            return null;
+        }
+    }
+
+    private static boolean isClosed(Connection conn) {
+        try {
+            return conn == null || conn.isClosed();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private String executeSQL(String sql) {
         String res = "";
         ResultSet rs = null;
-        Statement stmt = null;
-
-        try {
-            stmt = conn.createStatement();
-        } catch (Exception ex) {
-            this.addFail("[NOK] DB connection creation fail!");
-            if (stmt != null)
-                try {
-                    stmt.close();
-                } catch (SQLException e) {
-                    e.printStackTrace();
-                }
+        Statement stmt = createStatementOnMaster();
+        if (stmt == null) {
+            String reason = lostReason != null ? lostReason : hostManager.getJdbcError();
+            this.addFail(
+                    "[NOK] DB connection creation fail!" + (reason == null ? "" : " " + reason));
             return "[NOK] DB connection creation fail!";
         }
 
@@ -1288,8 +1338,16 @@ public class Test {
             }
 
         } catch (Exception e) {
-            // TODO Auto-generated catch block
-            // e.printStackTrace();
+            // an error of the statement itself is a result like any other, a lost connection is not
+            if (isClosed(hostManager.getMasterJdbcConn())) {
+                lostReason = e.toString();
+                mlog.println(
+                        "[LOST] the connection was closed while this statement ran: "
+                                + sql.trim()
+                                + Constants.LINE_SEPARATOR
+                                + "       "
+                                + lostReason);
+            }
         } finally {
             if (stmt != null) {
                 try {
@@ -1307,7 +1365,7 @@ public class Test {
     private String executeSqlOnMaster(String query) throws Exception {
         String result;
         if (context.getTestmode().equals("jdbc")) {
-            result = executeSQL(query, hostManager.getMasterJdbcConn());
+            result = executeSQL(query);
         } else {
             SSHConnect ssh = hostManager.getHost("master");
             result = executeScript(ssh, true, false, query, false);
@@ -1335,9 +1393,14 @@ public class Test {
 
         String result = "";
         if (isTest && "jdbc".equals(context.getTestmode())) {
-            Connection conn = hostManager.getMasterJdbcConn();
-            result = executeSQL(stmt, conn);
-            result += executeSQL(flag_SQL, conn);
+            result = executeSQL(stmt);
+            String flagResult = executeSQL(flag_SQL);
+            if (lostReason != null && flagResult.equals("")) {
+                // the connection was lost in it: nothing waits for the data without the new flag,
+                // and it is safe to set the same value twice
+                flagResult = executeSQL(flag_SQL);
+            }
+            result += flagResult;
         } else {
             result = executeScript(ssh, isSQL, isCMD, stmt, isTest);
         }

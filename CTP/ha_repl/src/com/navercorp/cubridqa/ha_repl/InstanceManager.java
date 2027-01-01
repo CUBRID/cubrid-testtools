@@ -49,6 +49,9 @@ import java.util.Set;
 
 public class InstanceManager {
 
+    private Boolean holdCas; // as the running test case set it, null: not set
+    private boolean masterReopened;
+    private String jdbcError; // why the master has no connection
     private Hashtable<String, SSHConnect> hostTable;
     private HashMap<String, Connection> jdbcConnMap;
     private String currEnvId;
@@ -336,12 +339,50 @@ public class InstanceManager {
                 conn = createJdbcConn(hostId);
                 this.jdbcConnMap.put(hostId, conn);
             } catch (Exception e) {
+                jdbcError = e.toString();
                 e.printStackTrace();
             }
         }
     }
 
+    /**
+     * Opens the connection to the master again, once in a test case: a second loss in the same test
+     * case shall be seen as a failure.
+     *
+     * @return the new connection, or null if it was opened again before or cannot be opened
+     */
+    public Connection reopenMasterJdbcConn() {
+        if (masterReopened) {
+            return null;
+        }
+        masterReopened = true;
+        Connection old = this.jdbcConnMap.remove("master");
+        if (old != null) {
+            try {
+                old.close();
+            } catch (Exception e) {
+            }
+        }
+        try {
+            Connection conn = createJdbcConn("master");
+            this.jdbcConnMap.put("master", conn);
+            if (holdCas != null) {
+                changeJdbcCasMode(holdCas);
+            }
+            return conn;
+        } catch (Exception e) {
+            jdbcError = e.toString();
+            e.printStackTrace();
+            return null;
+        }
+    }
+
+    public String getJdbcError() {
+        return jdbcError;
+    }
+
     public int changeJdbcCasMode(boolean holdCas) {
+        this.holdCas = holdCas;
         int casMode =
                 holdCas
                         ? CUBRIDConnection.CAS_CHANGE_MODE_KEEP
@@ -364,6 +405,9 @@ public class InstanceManager {
 
     public void resetJdbcConns() {
         clearJdbcConns();
+        holdCas = null;
+        masterReopened = false;
+        jdbcError = null;
         openJdbcConns();
     }
 
