@@ -345,16 +345,18 @@ public class InstanceManager {
         }
     }
 
+    /** Whether this test case has used its one attempt to open the connection again. */
+    public boolean isMasterReopened() {
+        return masterReopened;
+    }
+
     /**
-     * Opens the connection to the master again, once in a test case: a second loss in the same test
-     * case shall be seen as a failure.
+     * Opens the connection to the master again. Ask isMasterReopened() first: a second loss in the
+     * same test case shall be seen as a failure.
      *
-     * @return the new connection, or null if it was opened again before or cannot be opened
+     * @return the new connection, or null if it cannot be opened, see getJdbcError()
      */
     public Connection reopenMasterJdbcConn() {
-        if (masterReopened) {
-            return null;
-        }
         masterReopened = true;
         Connection old = this.jdbcConnMap.remove("master");
         if (old != null) {

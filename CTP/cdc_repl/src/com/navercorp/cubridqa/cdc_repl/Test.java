@@ -855,28 +855,36 @@ public class Test {
             reason = e.toString();
         }
 
-        String before = hostManager.getJdbcError();
-        conn = hostManager.reopenMasterJdbcConn();
-        if (conn == null) {
-            String error = hostManager.getJdbcError();
-            if (error != null && !error.equals(before)) {
-                mlog.println("fail to open the connection again: " + error);
-            }
+        if (hostManager.isMasterReopened()) {
             return null;
         }
+
+        if (lostReason != null) {
+            reason = lostReason;
+        }
+        conn = hostManager.reopenMasterJdbcConn();
+        // one line for each attempt, also for one that fails: it shows which host does not answer
         String info =
                 "[RETRY] "
                         + new java.util.Date()
                         + " JDBC "
                         + hostManager.getHost("master")
-                        + ": opened the connection again. Lost because of: "
-                        + (lostReason != null ? lostReason : reason);
+                        + (conn != null
+                                ? ": opened the connection again."
+                                : ": fail to open the connection again: "
+                                        + hostManager.getJdbcError())
+                        + " Lost because of: "
+                        + reason;
         mlog.println(info);
         System.out.println(info);
+        if (conn == null) {
+            return null;
+        }
         lostReason = null;
         try {
             return conn.createStatement();
         } catch (Exception e) {
+            lostReason = e.toString();
             mlog.println("fail to use the new connection: " + e);
             return null;
         }
